@@ -1,0 +1,3380 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ATLAS ARCHITECT // 創作用ユニバーサル地図作成エディタ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            space: {
+              950: '#050811',
+              900: '#090f1e',
+              800: '#0f182e',
+              700: '#172544',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* カスタムスクロールバーとタッチ操作の最適化 */
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #050811;
+      color: #e2e8f0;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    /* ホログラム風微細スキャンライン背景（SFモード用） */
+    .holo-scanlines {
+      background: linear-gradient(
+        rgba(18, 16, 16, 0) 50%, 
+        rgba(0, 229, 255, 0.025) 50%
+      );
+      background-size: 100% 4px;
+      pointer-events: none;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 24, 46, 0.5);
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(56, 189, 248, 0.3);
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(56, 189, 248, 0.6);
+    }
+    /* モバイル用ボトムシートのスムーズ遷移 */
+    .drawer-transition {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen select-none font-sans">
+
+  <!-- トップツールバー -->
+  <header class="z-30 bg-space-900/95 border-b border-cyan-500/25 backdrop-blur-md px-2 sm:px-3 py-1.5 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0 shadow-lg shadow-cyan-950/30">
+    <!-- 左側: タイトルとマップモード切替 -->
+    <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+      <div class="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center shrink-0 text-cyan-300">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="12" cy="12" r="3" />
+          <ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-25 12 12)" />
+          <ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(35 12 12)" />
+        </svg>
+      </div>
+      <div class="min-w-0 flex flex-col">
+        <div class="flex items-center gap-1">
+          <input id="mapTitleInput" type="text" value="第04辺境宙域：アルタイル・セクター" 
+            class="bg-transparent text-xs sm:text-sm font-bold text-cyan-100 focus:outline-none focus:bg-space-800 px-1.5 py-0.5 rounded border border-transparent focus:border-cyan-500/50 truncate max-w-[125px] sm:max-w-[200px]"
+            title="マップ名を編集" />
+        </div>
+        <!-- 5. マップモード切替セレクター（SF / 世界 / 国 / 街） -->
+        <div class="flex items-center gap-1 px-1">
+          <select id="mapModeSelect" class="bg-space-950/90 border border-cyan-500/35 text-cyan-300 text-[10px] sm:text-[11px] font-medium rounded-md px-1.5 py-0.5 focus:outline-none focus:border-cyan-400 cursor-pointer" title="マップのジャンル・テーマを切り替え">
+            <option value="sf">🚀 SF・宙域/銀河</option>
+            <option value="world">🌍 世界・大陸地図</option>
+            <option value="country">🏰 国・地方マップ</option>
+            <option value="city">🏙️ 街・施設マップ</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- 中央: グリッド設定コントロール（ヘクス / スクエア / 自由配置切替） -->
+    <div class="flex items-center gap-1 sm:gap-1.5 bg-space-950/80 border border-slate-700/70 rounded-xl p-1 overflow-x-auto max-w-full">
+      <div class="flex rounded-lg bg-space-900 p-0.5 border border-slate-800" role="group" aria-label="グリッド形式">
+        <button data-grid="hex" class="grid-type-btn px-2 sm:px-2.5 py-1.5 rounded-md text-xs font-medium transition min-h-[34px] whitespace-nowrap">ヘクス</button>
+        <button data-grid="square" class="grid-type-btn px-2 sm:px-2.5 py-1.5 rounded-md text-xs font-medium transition min-h-[34px] whitespace-nowrap">スクエア</button>
+        <button data-grid="none" class="grid-type-btn px-2 sm:px-2.5 py-1.5 rounded-md text-xs font-medium transition min-h-[34px] whitespace-nowrap">自由配置</button>
+      </div>
+
+      <button id="snapToggleBtn" class="px-2 py-1.5 rounded-lg text-xs font-medium border transition min-h-[34px] flex items-center gap-1 whitespace-nowrap" title="グリッド中央への吸着を切り替え">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 10V6a2 2 0 0 1 2-2h4M20 10V6a2 2 0 0 0-2-2h-4M4 14v4a2 2 0 0 0 2 2h4M20 14v4a2 2 0 0 1-2 2h-4"/>
+          <circle cx="12" cy="12" r="2"/>
+        </svg>
+        <span class="hidden md:inline">吸着:</span><span id="snapStateLabel">ON</span>
+      </button>
+
+      <button id="gridSettingsBtn" class="p-1.5 rounded-lg text-slate-300 hover:text-cyan-300 hover:bg-space-800 border border-transparent hover:border-slate-700 transition min-h-[34px] min-w-[34px] flex items-center justify-center" title="グリッドサイズ・表示設定">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+          <rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- 右側: 一覧・データ操作メニュー -->
+    <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+      <button id="listDrawerBtn" class="px-2.5 py-1.5 rounded-xl bg-space-800 hover:bg-space-700 text-cyan-200 border border-cyan-500/30 text-xs font-medium flex items-center gap-1.5 min-h-[38px] transition" title="登録済みの拠点・航路・グループ一覧">
+        <svg class="w-4 h-4 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+          <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+        </svg>
+        <span class="hidden sm:inline">一覧</span>
+        <span id="objectCountBadge" class="font-mono text-[11px] bg-cyan-500/20 text-cyan-300 px-1.5 py-0.2 rounded-full">0</span>
+      </button>
+
+      <button id="dataMenuBtn" class="px-2.5 py-1.5 rounded-xl bg-cyan-600/25 hover:bg-cyan-500/35 text-cyan-200 border border-cyan-400/40 text-xs font-medium flex items-center gap-1.5 min-h-[38px] transition" title="保存・読込・PNG出力">
+        <svg class="w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        <span class="hidden sm:inline">出力・管理</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- メインワークスペース -->
+  <div class="relative flex-1 flex overflow-hidden w-full h-full">
+
+    <!-- 左側フローティング操作ツールバー（PC: 縦並び / モバイル: 上部コンパクトバー） -->
+    <aside class="z-20 absolute top-3 left-3 flex flex-row md:flex-col gap-1 bg-space-900/90 backdrop-blur-md border border-cyan-500/30 p-1.5 rounded-2xl shadow-xl shadow-black/50">
+      <button data-tool="select" class="tool-btn group relative flex items-center justify-center md:justify-start gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition min-w-[40px] min-h-[40px]" title="選択・移動 (V)">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/><path d="M13 13l6 6"/>
+        </svg>
+        <span class="hidden md:inline">選択・移動</span>
+      </button>
+
+      <button data-tool="add" class="tool-btn group relative flex items-center justify-center md:justify-start gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition min-w-[40px] min-h-[40px]" title="天体・拠点配置 (A)">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>
+        </svg>
+        <span class="hidden md:inline">拠点配置</span>
+      </button>
+
+      <button data-tool="route" class="tool-btn group relative flex items-center justify-center md:justify-start gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition min-w-[40px] min-h-[40px]" title="航路・ルート接続 (R)">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="5" cy="19" r="3"/><circle cx="19" cy="5" r="3"/><path d="M7.5 16.5L16.5 7.5" stroke-dasharray="3 2"/>
+        </svg>
+        <span class="hidden md:inline">ルート接続</span>
+      </button>
+
+      <!-- 2. グループ囲みツール -->
+      <button data-tool="group" class="tool-btn group relative flex items-center justify-center md:justify-start gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition min-w-[40px] min-h-[40px]" title="グループ囲み・領域作成 (G)">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" stroke-dasharray="3 2"/>
+          <circle cx="12" cy="12" r="2.5"/>
+        </svg>
+        <span class="hidden md:inline">グループ囲み</span>
+      </button>
+
+      <button data-tool="delete" class="tool-btn group relative flex items-center justify-center md:justify-start gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition min-w-[40px] min-h-[40px]" title="削除 (Del)">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+        </svg>
+        <span class="hidden md:inline">削除</span>
+      </button>
+    </aside>
+
+    <!-- 拠点・天体配置モード時のサブパレット（4. 単一配置 / 複数タイル指定配置対応） -->
+    <div id="addSubPalette" class="hidden z-20 absolute top-16 left-3 md:top-3 md:left-36 bg-space-900/95 backdrop-blur-md border border-cyan-500/35 p-2.5 rounded-2xl shadow-xl max-w-[calc(100vw-24px)] md:max-w-xs">
+      <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800 mb-2">
+        <span class="text-[10px] font-mono text-cyan-400/90">配置方式</span>
+        <div class="flex rounded-lg bg-space-950 p-0.5 border border-slate-800">
+          <button id="placeSingleModeBtn" type="button" class="px-2 py-1 rounded text-[11px] font-medium transition">単体配置</button>
+          <button id="placeMultiTileModeBtn" type="button" class="px-2 py-1 rounded text-[11px] font-medium transition">複数タイル指定</button>
+        </div>
+      </div>
+
+      <!-- 複数タイル選択中の操作バー -->
+      <div id="multiTileControlBox" class="hidden mb-2 p-2 rounded-xl bg-amber-950/40 border border-amber-500/35 space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] text-amber-200">
+          <span>タイルをタップして複数選択</span>
+          <span class="font-mono font-bold text-amber-300"><span id="selectedTileCountText">0</span> タイル</span>
+        </div>
+        <div class="flex gap-1.5">
+          <button id="confirmMultiTileBtn" type="button" class="flex-1 py-1.5 px-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-space-950 font-bold text-xs transition disabled:opacity-40" disabled>
+            選択タイルに配置確定
+          </button>
+          <button id="clearMultiTileBtn" type="button" class="py-1.5 px-2.5 rounded-lg bg-space-800 hover:bg-space-700 text-slate-300 text-xs transition">
+            クリア
+          </button>
+        </div>
+      </div>
+
+      <div class="text-[10px] font-mono text-cyan-400/80 px-1 pb-1">配置する種別を選択</div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 gap-1.5 max-h-56 overflow-y-auto custom-scroll pr-0.5" id="spawnTypeGrid">
+        <!-- JSでモード別種別を動的生成 -->
+      </div>
+    </div>
+
+    <!-- ルート接続モード時のサブパレット -->
+    <div id="routeSubPalette" class="hidden z-20 absolute top-16 left-3 md:top-3 md:left-36 bg-space-900/95 backdrop-blur-md border border-cyan-500/35 p-2.5 rounded-2xl shadow-xl max-w-[calc(100vw-24px)]">
+      <div class="text-[10px] font-mono text-cyan-400/80 pb-1.5">ルート種別 ＆ 接続ガイド</div>
+      <div class="flex flex-wrap gap-1.5 mb-2" id="routeTypeGrid">
+        <!-- JSでモード別ルート種別を生成 -->
+      </div>
+      <p id="routeStatusHint" class="text-xs text-amber-300/90 bg-amber-950/40 border border-amber-500/30 rounded-lg px-2.5 py-1.5">
+        始点となる拠点をタップ/クリックしてください
+      </p>
+    </div>
+
+    <!-- 2. グループ囲みモード時のサブパレット -->
+    <div id="groupSubPalette" class="hidden z-20 absolute top-16 left-3 md:top-3 md:left-36 bg-space-900/95 backdrop-blur-md border border-cyan-500/35 p-2.5 rounded-2xl shadow-xl max-w-[calc(100vw-24px)] md:max-w-xs space-y-2">
+      <div class="flex items-center justify-between gap-2 pb-1 border-b border-slate-800">
+        <span class="text-[10px] font-mono text-cyan-400/90">グループ囲み方式</span>
+        <div class="flex rounded-lg bg-space-950 p-0.5 border border-slate-800">
+          <button id="groupByNodesBtn" type="button" class="px-2 py-1 rounded text-[11px] font-medium transition">拠点を選択</button>
+          <button id="groupByPointsBtn" type="button" class="px-2 py-1 rounded text-[11px] font-medium transition">多角形で囲む</button>
+        </div>
+      </div>
+
+      <p id="groupGuideText" class="text-[11px] text-slate-300 leading-relaxed">
+        グループに含めたい天体・拠点をタップして複数選択し、「グループ作成」を押してください。
+      </p>
+
+      <div class="flex items-center justify-between text-xs bg-space-950/80 px-2.5 py-1.5 rounded-lg border border-slate-800">
+        <span class="text-slate-400" id="groupDraftCountLabel">選択中の拠点:</span>
+        <span class="font-mono font-bold text-cyan-300" id="groupDraftCountValue">0 件</span>
+      </div>
+
+      <div class="flex gap-1.5">
+        <button id="createGroupConfirmBtn" type="button" class="flex-1 py-1.5 px-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-space-950 font-bold text-xs transition disabled:opacity-40" disabled>
+          グループを作成
+        </button>
+        <button id="clearGroupDraftBtn" type="button" class="py-1.5 px-2.5 rounded-lg bg-space-800 hover:bg-space-700 text-slate-300 text-xs transition">
+          リセット
+        </button>
+      </div>
+    </div>
+
+    <!-- キャンバス領域 -->
+    <main id="canvasContainer" class="relative flex-1 h-full w-full overflow-hidden bg-space-950">
+      <canvas id="starMapCanvas"></canvas>
+      <div id="holoScanlineOverlay" class="holo-scanlines absolute inset-0"></div>
+
+      <!-- 左下ステータス＆ズーム操作パネル -->
+      <div class="z-20 absolute bottom-3 left-3 flex items-center gap-2">
+        <div class="flex items-center bg-space-900/90 backdrop-blur-md border border-cyan-500/25 rounded-xl p-1 shadow-lg">
+          <button id="zoomOutBtn" class="w-9 h-9 rounded-lg hover:bg-space-800 text-cyan-200 flex items-center justify-center font-bold text-base" title="縮小">−</button>
+          <span id="zoomLevelText" class="font-mono text-xs text-cyan-300 px-2 min-w-[52px] text-center">100%</span>
+          <button id="zoomInBtn" class="w-9 h-9 rounded-lg hover:bg-space-800 text-cyan-200 flex items-center justify-center font-bold text-base" title="拡大">＋</button>
+          <div class="w-px h-5 bg-slate-700 mx-1"></div>
+          <button id="fitViewBtn" class="px-2.5 h-9 rounded-lg hover:bg-space-800 text-xs text-slate-300 hover:text-cyan-200 font-medium" title="全体表示にリセット">全体</button>
+        </div>
+
+        <div class="hidden sm:flex items-center gap-3 bg-space-900/85 backdrop-blur-md border border-slate-700/60 rounded-xl px-3 h-11 font-mono text-xs text-slate-300">
+          <span>POS: <strong id="cursorCoordDisplay" class="text-cyan-300">----</strong></span>
+          <span class="text-slate-600">|</span>
+          <span id="autoSaveBadge" class="text-emerald-400/90 flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span>自動保存済
+          </span>
+        </div>
+      </div>
+
+      <!-- モバイル用: インスペクター開閉フローティングボタン -->
+      <button id="mobileOpenInspectorBtn" class="hidden md:hidden z-20 absolute bottom-3 right-3 px-3.5 py-2.5 rounded-xl bg-cyan-600 text-white font-medium text-xs shadow-lg shadow-cyan-950/80 flex items-center gap-1.5 min-h-[44px]">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+        </svg>
+        <span>設定メモを開く</span>
+      </button>
+    </main>
+
+    <!-- 右側 / モバイル下部 インスペクターパネル -->
+    <aside id="inspectorPanel" class="z-30 fixed md:static inset-x-0 bottom-0 md:inset-auto md:w-80 lg:w-96 max-h-[75vh] md:max-h-full h-auto md:h-full bg-space-900/95 md:bg-space-900/90 backdrop-blur-xl border-t md:border-t-0 md:border-l border-cyan-500/30 rounded-t-2xl md:rounded-none flex flex-col shadow-2xl drawer-transition translate-y-full md:translate-y-0">
+      
+      <!-- モバイル用ドラッグ/閉じるハンドル -->
+      <div class="md:hidden flex items-center justify-between px-4 pt-2.5 pb-1.5 border-b border-slate-800">
+        <div class="w-10 h-1 rounded-full bg-slate-600 mx-auto"></div>
+        <button id="mobileCloseInspectorBtn" class="text-xs text-slate-400 hover:text-white px-2 py-1 rounded-lg">閉じる ✕</button>
+      </div>
+
+      <!-- パネルヘッダー -->
+      <div class="px-4 py-3 border-b border-slate-800/90 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
+          <h2 id="inspectorTitle" class="text-xs font-mono uppercase tracking-wider text-cyan-300 font-bold">MAP INSPECTOR</h2>
+        </div>
+        <button id="deleteSelectedBtn" class="hidden text-xs text-rose-400 hover:text-rose-300 hover:bg-rose-950/50 px-2 py-1 rounded-lg border border-rose-500/30 transition">
+          削除
+        </button>
+      </div>
+
+      <!-- パネル本体 -->
+      <div id="inspectorBody" class="p-4 overflow-y-auto custom-scroll flex-1 space-y-4">
+        
+        <!-- 未選択時のガイド -->
+        <div id="emptyInspectorState" class="text-center py-6 px-3 space-y-3">
+          <div class="w-12 h-12 rounded-2xl bg-space-800 border border-cyan-500/20 flex items-center justify-center mx-auto text-cyan-400/70">
+            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+              <circle cx="12" cy="12" r="9" stroke-dasharray="4 3"/>
+              <circle cx="12" cy="12" r="2"/>
+            </svg>
+          </div>
+          <p class="text-sm font-medium text-slate-200">拠点・ルート・グループを選択</p>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            マップ上の要素をタップ/クリックすると、名称・識別カラー・設定メモを編集できます。<br>
+            左上のツールから「拠点配置（単体/複数タイル）」「ルート接続」「グループ囲み」が利用可能です。
+          </p>
+          <div class="pt-2 border-t border-slate-800/80 text-left space-y-1.5 text-[11px] text-slate-400">
+            <div class="font-mono text-cyan-400/80">QUICK CONTROLS:</div>
+            <div>• ドラッグ / 1本指スワイプ：マップ移動</div>
+            <div>• ホイール / 2本指ピンチ：拡大・縮小</div>
+            <div>• 拠点ドラッグ：位置（タイル）の移動</div>
+            <div>• グループ囲み：複数拠点や多角形エリアに名前付け</div>
+          </div>
+        </div>
+
+        <!-- 1. 天体・拠点編集フォーム -->
+        <form id="objectForm" class="hidden space-y-3.5" onsubmit="return false;">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">名称 <span class="text-cyan-400">*</span></label>
+            <input id="objNameInput" type="text" placeholder="例：アルタイル中央星系 / 王都アストリア" 
+              class="w-full bg-space-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm text-white focus:outline-none" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">種別</label>
+              <select id="objTypeSelect" class="w-full bg-space-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none">
+                <!-- JSでモード別オプションを動的生成 -->
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">座標 / 占有規模</label>
+              <input id="objCoordDisplay" type="text" readonly 
+                class="w-full bg-space-950/60 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-cyan-300 focus:outline-none" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">勢力・所属・区分</label>
+            <input id="objFactionInput" type="text" placeholder="例：地球連邦 / ヴァルキリー皇国 / 商業区" 
+              class="w-full bg-space-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm text-white focus:outline-none mb-2" />
+            
+            <!-- 3. 自由な識別カラー選択（プリセット＋カラーピッカー＋HEX） -->
+            <div class="bg-space-950/70 p-2.5 rounded-xl border border-slate-800 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] text-slate-400">識別カラー（自由選択可）:</span>
+                <div class="flex items-center gap-1.5">
+                  <input id="objCustomColorPicker" type="color" value="#38bdf8" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0" title="カラーピッカーで自由に色を選択" />
+                  <input id="objCustomColorHex" type="text" maxlength="7" placeholder="#38BDF8" class="w-16 bg-space-900 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] font-mono text-slate-200 uppercase focus:outline-none focus:border-cyan-400" />
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap" id="factionColorPalette">
+                <!-- JSでプリセットボタン生成 -->
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">概要・設定メモ</label>
+            <textarea id="objNotesInput" rows="5" placeholder="特徴・規模・歴史・登場人物・施設詳細などを自由に記述..." 
+              class="w-full bg-space-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm text-slate-100 leading-relaxed focus:outline-none resize-y"></textarea>
+          </div>
+        </form>
+
+        <!-- 2. ルート・航路編集フォーム -->
+        <form id="routeForm" class="hidden space-y-3.5" onsubmit="return false;">
+          <div class="bg-space-950/80 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
+            <span id="routeFromLabel" class="font-medium text-cyan-300 truncate max-w-[42%]">始点</span>
+            <span class="font-mono text-slate-500">⟷</span>
+            <span id="routeToLabel" class="font-medium text-cyan-300 truncate max-w-[42%] text-right">終点</span>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">ルート・航路名</label>
+            <input id="routeNameInput" type="text" placeholder="例：第1シルクロード跳躍線 / 王都街道" 
+              class="w-full bg-space-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm text-white focus:outline-none" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">ルート種別</label>
+              <select id="routeTypeSelect" class="w-full bg-space-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none">
+                <!-- JSでモード別オプションを生成 -->
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">距離・所要目安</label>
+              <input id="routeDistInput" type="text" placeholder="例: 3 LY / 徒歩15分" 
+                class="w-full bg-space-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-xs font-mono text-amber-300 focus:outline-none" />
+            </div>
+          </div>
+
+          <!-- ルート識別カラーカスタム -->
+          <div class="bg-space-950/70 p-2 rounded-xl border border-slate-800 flex items-center justify-between">
+            <span class="text-[11px] text-slate-400">ラインカラー上書き:</span>
+            <div class="flex items-center gap-1.5">
+              <input id="routeCustomColorPicker" type="color" value="#38bdf8" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0" />
+              <button type="button" id="resetRouteColorBtn" class="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-space-800">標準に戻す</button>
+            </div>
+          </div>
+
+          <div class="flex justify-end">
+            <button type="button" id="recalcDistBtn" class="text-[11px] text-cyan-400 hover:text-cyan-300 underline">
+              座標から距離を再計算する
+            </button>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">移動条件・備考</label>
+            <textarea id="routeNotesInput" rows="4" placeholder="所要時間・通行条件・治安・環境など..." 
+              class="w-full bg-space-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm text-slate-100 leading-relaxed focus:outline-none resize-y"></textarea>
+          </div>
+        </form>
+
+        <!-- 3. グループ・領域編集フォーム -->
+        <form id="groupForm" class="hidden space-y-3.5" onsubmit="return false;">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">グループ名・領域名 <span class="text-cyan-400">*</span></label>
+            <input id="groupNameInput" type="text" placeholder="例：地球連邦防衛圏 / 旧市街区 / 局部銀河群" 
+              class="w-full bg-space-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm text-white focus:outline-none" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">枠線スタイル</label>
+              <select id="groupBorderStyleSelect" class="w-full bg-space-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none">
+                <option value="dashed">破線（標準・勢力圏）</option>
+                <option value="solid">実線（明確な境界）</option>
+                <option value="glow">発光ライン（結界・宙域）</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">グループカラー</label>
+              <div class="flex items-center gap-1.5 bg-space-950 border border-slate-700 rounded-xl px-2 py-1">
+                <input id="groupColorPicker" type="color" value="#38bdf8" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0" />
+                <input id="groupColorHex" type="text" maxlength="7" class="w-full bg-transparent text-xs font-mono text-slate-200 uppercase focus:outline-none" />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs text-slate-400 mb-1">
+              <span>背景塗りの濃さ</span>
+              <span id="groupOpacityText" class="font-mono text-cyan-300">15%</span>
+            </div>
+            <input id="groupOpacityInput" type="range" min="0" max="45" value="15" class="w-full accent-cyan-400" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">グループ設定メモ</label>
+            <textarea id="groupNotesInput" rows="4" placeholder="このグループ・勢力圏の特徴、所属組織、統治体制など..." 
+              class="w-full bg-space-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm text-slate-100 leading-relaxed focus:outline-none resize-y"></textarea>
+          </div>
+        </form>
+
+      </div>
+    </aside>
+  </div>
+
+  <!-- モーダル1: グリッド設定 -->
+  <div id="gridSettingsModal" class="hidden z-50 fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-space-900 border border-cyan-500/40 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+        <h3 class="text-sm font-bold text-cyan-200">グリッド・座標表示設定</h3>
+        <button class="close-modal-btn text-slate-400 hover:text-white p-1">✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-300 mb-1">列数（横マス数）</label>
+            <input id="gridColsInput" type="number" min="4" max="40" value="14" class="w-full bg-space-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">行数（縦マス数）</label>
+            <input id="gridRowsInput" type="number" min="4" max="40" value="10" class="w-full bg-space-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono" />
+          </div>
+        </div>
+        <label class="flex items-center gap-2.5 cursor-pointer pt-1">
+          <input id="showCoordsCheckbox" type="checkbox" checked class="w-4 h-4 accent-cyan-500 rounded" />
+          <span class="text-slate-200">座標番号（0101等）を表示する</span>
+        </label>
+        <label class="flex items-center gap-2.5 cursor-pointer">
+          <input id="showDistanceCheckbox" type="checkbox" checked class="w-4 h-4 accent-cyan-500 rounded" />
+          <span class="text-slate-200">ルート上に距離・名称ラベルを表示する</span>
+        </label>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="applyGridSettingsBtn" class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition">適用する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル2: 一覧ドロワー（拠点・グループクイックジャンプ） -->
+  <div id="listModal" class="hidden z-50 fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-space-900 border border-cyan-500/40 rounded-2xl max-w-md w-full max-h-[80vh] flex flex-col shadow-2xl">
+      <div class="flex items-center justify-between p-4 border-b border-slate-800">
+        <h3 class="text-sm font-bold text-cyan-200">マップデータベース一覧</h3>
+        <button class="close-modal-btn text-slate-400 hover:text-white p-1">✕</button>
+      </div>
+      <div class="p-3 border-b border-slate-800">
+        <input id="searchDatabaseInput" type="text" placeholder="拠点名・グループ名・勢力・メモで検索..." 
+          class="w-full bg-space-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-xs text-white focus:outline-none" />
+      </div>
+      <div id="databaseListContainer" class="p-3 overflow-y-auto custom-scroll space-y-2 flex-1">
+        <!-- JSで動的描画 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル3: データ保存・読込・PNG出力・サンプルテンプレート切替 -->
+  <div id="dataModal" class="hidden z-50 fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-space-900 border border-cyan-500/40 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+        <h3 class="text-sm font-bold text-cyan-200">マップデータの出力・管理</h3>
+        <button class="close-modal-btn text-slate-400 hover:text-white p-1">✕</button>
+      </div>
+      
+      <div class="space-y-2.5">
+        <button id="exportPngBtn" class="w-full p-3 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-400/40 text-left flex items-center justify-between transition">
+          <div>
+            <div class="text-xs font-bold text-cyan-200">PNG画像として書き出し</div>
+            <div class="text-[11px] text-slate-400">設定資料やSNS共有用に現在の地図を画像保存</div>
+          </div>
+          <span class="font-mono text-xs text-cyan-300">PNG ↗</span>
+        </button>
+
+        <button id="exportJsonBtn" class="w-full p-3 rounded-xl bg-space-800 hover:bg-space-700 border border-slate-700 text-left flex items-center justify-between transition">
+          <div>
+            <div class="text-xs font-bold text-slate-200">プロジェクトデータを保存 (JSON)</div>
+            <div class="text-[11px] text-slate-400">拠点・ルート・グループ・全設定メモをバックアップ</div>
+          </div>
+          <span class="font-mono text-xs text-slate-300">JSON ↓</span>
+        </button>
+
+        <label class="w-full p-3 rounded-xl bg-space-800 hover:bg-space-700 border border-slate-700 text-left flex items-center justify-between transition cursor-pointer">
+          <div>
+            <div class="text-xs font-bold text-slate-200">JSONファイルから読み込み</div>
+            <div class="text-[11px] text-slate-400">保存済みのマップデータファイルを復元</div>
+          </div>
+          <span class="font-mono text-xs text-slate-300">OPEN ↑</span>
+          <input id="importJsonInput" type="file" accept=".json" class="hidden" />
+        </label>
+
+        <div class="pt-2 border-t border-slate-800 space-y-2">
+          <div class="text-[11px] text-slate-400">現在のマップモード用サンプル読込 / 新規作成:</div>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="loadSampleBtn" class="p-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-200 text-xs font-medium transition">
+              現在モードのサンプル
+            </button>
+            <button id="clearMapBtn" class="p-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-200 text-xs font-medium transition">
+              白紙から新規作成
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- カスタムトースト通知 / 確認ダイアログ -->
+  <div id="toastContainer" class="z-50 fixed top-16 right-4 flex flex-col gap-2 pointer-events-none"></div>
+
+  <div id="confirmDialog" class="hidden z-50 fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-space-900 border border-amber-500/40 rounded-2xl max-w-xs w-full p-4 shadow-2xl space-y-3">
+      <p id="confirmMessage" class="text-xs text-slate-200 leading-relaxed"></p>
+      <div class="flex justify-end gap-2">
+        <button id="confirmCancelBtn" class="px-3 py-1.5 rounded-lg bg-space-800 text-slate-300 text-xs">キャンセル</button>
+        <button id="confirmOkBtn" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-medium">実行する</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ATLAS ARCHITECT // 創作用ユニバーサル地図作成エディタ
+     * 搭載機能:
+     * 1. 天体・銀河スケール対応: 恒星・惑星・ステーション・ゲート・星雲・前哨基地 + 銀河群・銀河団・超銀河団
+     * 2. グループ囲み機能: 複数拠点選択または多角形頂点指定でグループ領域を作成・命名・着色
+     * 3. 自由な識別カラー: プリセットに加え、フルカラーピッカー＆HEXコード入力対応
+     * 4. 複数タイル指定配置: 複数のグリッドタイルをまとめて選択し、広域天体や大型施設を配置
+     * 5. マップモード切替: SF・宙域 / 世界・大陸 / 国・地方 / 街・施設 の4テーマ＆アイコン体系をシームレス切替
+     */
+
+    // ==========================================
+    // 1. マップモード定義（SF / 世界 / 国 / 街）
+    // ==========================================
+    const STORAGE_KEY = 'universal_world_map_v2';
+
+    const MAP_MODES = {
+      sf: {
+        label: 'SF・宙域/銀河',
+        codeName: 'STELLAR CARTOGRAPHY',
+        bgColor: '#050811',
+        radInner: 'rgba(14, 42, 71, 0.32)',
+        radOuter: 'rgba(5, 8, 17, 0)',
+        gridStroke: 'rgba(56, 189, 248, 0.2)',
+        coordColor: 'rgba(125, 211, 252, 0.42)',
+        labelBg: 'rgba(5, 8, 17, 0.82)',
+        labelText: '#f1f5f9',
+        showStars: true,
+        showScanlines: true,
+        defaultGrid: 'hex',
+        distanceUnit: 'LY',
+        defaultSpawnType: 'star_main',
+        defaultRouteType: 'hyperlane',
+        objectTypes: {
+          star_main:     { label: '恒星(主系列)', color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.45)', defaultName: '新恒星系' },
+          star_giant:    { label: '赤色巨星',     color: '#fb7185', glow: 'rgba(251, 113, 133, 0.45)', defaultName: '赤色巨星域' },
+          planet:        { label: '惑星・植民星', color: '#34d399', glow: 'rgba(52, 211, 153, 0.4)',  defaultName: '植民惑星' },
+          station:       { label: 'ステーション', color: '#a78bfa', glow: 'rgba(167, 139, 250, 0.4)', defaultName: '軌道基地' },
+          gate:          { label: 'ワープゲート', color: '#22d3ee', glow: 'rgba(34, 211, 238, 0.55)', defaultName: '跳躍門' },
+          nebula:        { label: '星雲・宙域',   color: '#c084fc', glow: 'rgba(192, 132, 252, 0.35)', defaultName: '暗黒星雲' },
+          outpost:       { label: '艦隊・拠点',   color: '#fbbf24', glow: 'rgba(251, 191, 36, 0.45)', defaultName: '前哨拠点' },
+          galaxy_group:  { label: '銀河群',       color: '#60a5fa', glow: 'rgba(96, 165, 250, 0.5)',  defaultName: '局部銀河群' },
+          galaxy_cluster:{ label: '銀河団',       color: '#f472b6', glow: 'rgba(244, 114, 182, 0.55)', defaultName: 'おとめ座銀河団' },
+          supercluster:  { label: '超銀河団',     color: '#fcd34d', glow: 'rgba(252, 211, 77, 0.6)',  defaultName: 'ラニアケア超銀河団' }
+        },
+        routeTypes: {
+          standard:  { label: '通常航路', color: '#38bdf8', width: 2,   dash: [] },
+          hyperlane: { label: '跳躍航路', color: '#22d3ee', width: 3.2, dash: [10, 5] },
+          hazard:    { label: '危険航路', color: '#f59e0b', width: 2,   dash: [4, 6] }
+        }
+      },
+      world: {
+        label: '世界・大陸地図',
+        codeName: 'WORLD ATLAS',
+        bgColor: '#191612',
+        radInner: 'rgba(68, 53, 35, 0.38)',
+        radOuter: 'rgba(20, 17, 13, 0)',
+        gridStroke: 'rgba(217, 185, 132, 0.2)',
+        coordColor: 'rgba(217, 185, 132, 0.45)',
+        labelBg: 'rgba(24, 20, 15, 0.85)',
+        labelText: '#fef3c7',
+        showStars: false,
+        showScanlines: false,
+        defaultGrid: 'hex',
+        distanceUnit: 'km',
+        defaultSpawnType: 'capital',
+        defaultRouteType: 'highway',
+        objectTypes: {
+          capital:   { label: '王都・首都',   color: '#fbbf24', glow: 'rgba(251, 191, 36, 0.45)', defaultName: '王都' },
+          city:      { label: '大都市',       color: '#f87171', glow: 'rgba(248, 113, 113, 0.4)', defaultName: '交易都市' },
+          port:      { label: '港湾・海港',   color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.4)',  defaultName: '自由港' },
+          mountain:  { label: '大山脈・霊峰', color: '#a8a29e', glow: 'rgba(168, 162, 158, 0.35)', defaultName: '竜背山脈' },
+          forest:    { label: '大森林・樹海', color: '#34d399', glow: 'rgba(52, 211, 153, 0.35)', defaultName: '精霊の森' },
+          ruins:     { label: '古代遺跡',     color: '#c084fc', glow: 'rgba(192, 132, 252, 0.4)', defaultName: '古代神殿遺跡' },
+          fortress:  { label: '要塞・国境砦', color: '#fb923c', glow: 'rgba(251, 146, 60, 0.4)',  defaultName: '国境大要塞' },
+          sanctuary: { label: '聖地・秘境',   color: '#2dd4bf', glow: 'rgba(45, 212, 191, 0.45)', defaultName: '星の聖域' }
+        },
+        routeTypes: {
+          highway: { label: '主要街道', color: '#f59e0b', width: 2.6, dash: [] },
+          searoute:{ label: '航路・海路', color: '#38bdf8', width: 2.2, dash: [8, 5] },
+          border:  { label: '国境・魔境線', color: '#f43f5e', width: 2, dash: [4, 4] }
+        }
+      },
+      country: {
+        label: '国・地方マップ',
+        codeName: 'REGIONAL SURVEY',
+        bgColor: '#111916',
+        radInner: 'rgba(30, 58, 47, 0.36)',
+        radOuter: 'rgba(14, 21, 18, 0)',
+        gridStroke: 'rgba(110, 231, 183, 0.18)',
+        coordColor: 'rgba(167, 243, 208, 0.4)',
+        labelBg: 'rgba(14, 24, 20, 0.85)',
+        labelText: '#ecfdf5',
+        showStars: false,
+        showScanlines: false,
+        defaultGrid: 'hex',
+        distanceUnit: '里/km',
+        defaultSpawnType: 'castle_town',
+        defaultRouteType: 'road',
+        objectTypes: {
+          castle_town:{ label: '城下町・領都', color: '#fbbf24', glow: 'rgba(251, 191, 36, 0.4)', defaultName: '城下町' },
+          village:    { label: '村落・宿場',   color: '#34d399', glow: 'rgba(52, 211, 153, 0.35)', defaultName: '宿場村' },
+          checkpoint: { label: '関所・橋梁',   color: '#f87171', glow: 'rgba(248, 113, 113, 0.4)', defaultName: '国境関所' },
+          mine:       { label: '鉱山・工房',   color: '#94a3b8', glow: 'rgba(148, 163, 184, 0.35)', defaultName: '銀鉱山' },
+          shrine:     { label: '神殿・修道院', color: '#a78bfa', glow: 'rgba(167, 139, 250, 0.4)', defaultName: '古社' },
+          lake:       { label: '湖沼・水源',   color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.4)', defaultName: '鏡湖' }
+        },
+        routeTypes: {
+          road:   { label: '街道', color: '#fbbf24', width: 2.4, dash: [] },
+          river:  { label: '河川・水路', color: '#38bdf8', width: 2.8, dash: [] },
+          trail:  { label: '山道・獣道', color: '#a8a29e', width: 1.8, dash: [5, 5] }
+        }
+      },
+      city: {
+        label: '街・施設マップ',
+        codeName: 'URBAN & FACILITY PLAN',
+        bgColor: '#0b1320',
+        radInner: 'rgba(29, 78, 216, 0.22)',
+        radOuter: 'rgba(11, 19, 32, 0)',
+        gridStroke: 'rgba(96, 165, 250, 0.22)',
+        coordColor: 'rgba(147, 197, 253, 0.45)',
+        labelBg: 'rgba(11, 19, 32, 0.88)',
+        labelText: '#eff6ff',
+        showStars: false,
+        showScanlines: false,
+        defaultGrid: 'square',
+        distanceUnit: 'm',
+        defaultSpawnType: 'plaza',
+        defaultRouteType: 'avenue',
+        objectTypes: {
+          plaza:      { label: '中央広場・公園', color: '#34d399', glow: 'rgba(52, 211, 153, 0.4)', defaultName: '中央広場' },
+          facility:   { label: '学園・研究施設', color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.45)', defaultName: '第一校舎' },
+          commercial: { label: '商業区・市場',   color: '#fbbf24', glow: 'rgba(251, 191, 36, 0.4)', defaultName: '中央商店街' },
+          station_gate:{ label: '駅・正門・昇降機', color: '#a78bfa', glow: 'rgba(167, 139, 250, 0.4)', defaultName: '中央駅' },
+          hideout:    { label: '拠点・重要区画', color: '#f43f5e', glow: 'rgba(244, 63, 94, 0.45)', defaultName: '本部区画' },
+          residential:{ label: '居住区・寮',     color: '#2dd4bf', glow: 'rgba(45, 212, 191, 0.35)', defaultName: '学生寮区画' }
+        },
+        routeTypes: {
+          avenue: { label: '大通り・主通路', color: '#60a5fa', width: 3.2, dash: [] },
+          alley:  { label: '路地・連絡通路', color: '#94a3b8', width: 1.8, dash: [4, 4] },
+          patrol: { label: '巡回・移動動線', color: '#f43f5e', width: 2.2, dash: [8, 4] }
+        }
+      }
+    };
+
+    const FACTION_COLORS = [
+      { name: 'なし',     value: '' },
+      { name: 'シアン',   value: '#38bdf8' },
+      { name: 'クリムゾン', value: '#f43f5e' },
+      { name: 'エメラルド', value: '#10b981' },
+      { name: 'アンバー', value: '#f59e0b' },
+      { name: 'バイオレット', value: '#a855f7' },
+      { name: 'ローズピンク', value: '#ec4899' }
+    ];
+
+    // ==========================================
+    // 2. アプリケーション状態管理
+    // ==========================================
+    const state = {
+      mapMode: 'sf', // 'sf' | 'world' | 'country' | 'city'
+      title: '第04辺境宙域：アルタイル・セクター',
+      gridType: 'hex', // 'hex' | 'square' | 'none'
+      snapToGrid: true,
+      gridCols: 14,
+      gridRows: 10,
+      hexRadius: 46,
+      squareSize: 80,
+      showCoords: true,
+      showDistance: true,
+
+      // カメラ状態
+      camera: { x: 80, y: 70, zoom: 1.0 },
+
+      // 現在の操作ツール
+      tool: 'select', // 'select' | 'add' | 'route' | 'group' | 'delete'
+      spawnType: 'star_main',
+      routeSpawnType: 'hyperlane',
+      pendingRouteFromId: null,
+
+      // 4. 複数タイル配置モード用状態
+      addPlacementMode: 'single', // 'single' | 'multi'
+      selectedTiles: [], // [{ col, row }]
+
+      // 2. グループ囲み作成用状態
+      groupCreateMethod: 'nodes', // 'nodes' | 'points'
+      draftGroupNodeIds: [],
+      draftGroupPoints: [], // [{ x, y }]
+
+      // 選択状態
+      selectedType: null, // 'object' | 'route' | 'group' | null
+      selectedId: null,
+
+      // データ配列
+      objects: [],
+      routes: [],
+      groups: [],
+
+      // 装飾用の背景星屑
+      bgStars: []
+    };
+
+    function getCurrentModeConfig() {
+      return MAP_MODES[state.mapMode] || MAP_MODES.sf;
+    }
+
+    function getObjectMeta(typeKey) {
+      const modeCfg = getCurrentModeConfig();
+      if (modeCfg.objectTypes[typeKey]) return modeCfg.objectTypes[typeKey];
+      // 他モードのデータが残っている場合のフォールバック検索
+      for (const m of Object.values(MAP_MODES)) {
+        if (m.objectTypes[typeKey]) return m.objectTypes[typeKey];
+      }
+      const firstKey = Object.keys(modeCfg.objectTypes)[0];
+      return modeCfg.objectTypes[firstKey];
+    }
+
+    function getRouteMeta(typeKey) {
+      const modeCfg = getCurrentModeConfig();
+      if (modeCfg.routeTypes[typeKey]) return modeCfg.routeTypes[typeKey];
+      for (const m of Object.values(MAP_MODES)) {
+        if (m.routeTypes[typeKey]) return m.routeTypes[typeKey];
+      }
+      const firstKey = Object.keys(modeCfg.routeTypes)[0];
+      return modeCfg.routeTypes[firstKey];
+    }
+
+    // ==========================================
+    // 3. モード別サンプルデータ生成
+    // ==========================================
+    function createSampleDataForMode(mode = state.mapMode) {
+      if (mode === 'world') {
+        const objs = [
+          { id: 'w_1', name: '王都アストリア', type: 'capital', col: 3, row: 3, faction: 'アストリア王国', factionColor: '#fbbf24', notes: '大陸中央の肥沃な平原に位置する千年王国の首都。' },
+          { id: 'w_2', name: '自由港リヴァイアサン', type: 'port', col: 2, row: 6, faction: '海洋都市同盟', factionColor: '#38bdf8', notes: '西海貿易を一手に担う巨大港湾都市。' },
+          { id: 'w_3', name: '竜背大山脈', type: 'mountain', col: 6, row: 2, faction: '未開拓領域', factionColor: '#a8a29e', notes: '標高8000m級の霊峰が連なる天然の要害。', tiles: [{col:6,row:2},{col:7,row:2},{col:7,row:3}] },
+          { id: 'w_4', name: '精霊の大樹海', type: 'forest', col: 5, row: 5, faction: 'エルフ自治領', factionColor: '#10b981', notes: '外部の者の侵入を拒む神秘の原生林。', tiles: [{col:5,row:5},{col:6,row:5}] },
+          { id: 'w_5', name: '古代星辰遺跡', type: 'ruins', col: 8, row: 6, faction: '調査団管理区', factionColor: '#a855f7', notes: '先史文明の浮遊石柱が残る謎の遺跡。' }
+        ];
+        objs.forEach(o => setObjectCoordsFromGrid(o, 'hex'));
+        return {
+          title: 'エルドラド大陸・中央地域図',
+          gridType: 'hex',
+          objects: objs,
+          routes: [
+            { id: 'wr_1', fromId: 'w_1', toId: 'w_2', name: '王室西海街道', type: 'highway', distance: '320 km', notes: '馬車で約5日の整備された幹線道路。' },
+            { id: 'wr_2', fromId: 'w_1', toId: 'w_4', name: '森境の交易路', type: 'highway', distance: '240 km', notes: 'エルフとの定期交易が行われる。' }
+          ],
+          groups: [
+            { id: 'wg_1', name: 'アストリア王国 勢力圏', nodeIds: ['w_1', 'w_2'], color: '#fbbf24', borderStyle: 'dashed', opacity: 0.14, notes: '王国の実効支配領域。' }
+          ]
+        };
+      }
+
+      if (mode === 'country') {
+        const objs = [
+          { id: 'c_1', name: '白鷺城・城下町', type: 'castle_town', col: 4, row: 3, faction: '北条領', factionColor: '#fbbf24', notes: '領主の居城を中心に栄える商業・政治の中心地。' },
+          { id: 'c_2', name: '楓の宿場村', type: 'village', col: 2, row: 4, faction: '北条領', factionColor: '#34d399', notes: '旅籠と茶屋が立ち並ぶ街道沿いの村。' },
+          { id: 'c_3', name: '黒鉄の関所', type: 'checkpoint', col: 6, row: 4, faction: '領境警備隊', factionColor: '#f43f5e', notes: '隣国との国境を監視する厳重な関所。' },
+          { id: 'c_4', name: '月影銀鉱山', type: 'mine', col: 5, row: 1, faction: '鉱山ギルド', factionColor: '#94a3b8', notes: '良質な銀と魔導鉱石を産出する山岳鉱山。' }
+        ];
+        objs.forEach(o => setObjectCoordsFromGrid(o, 'hex'));
+        return {
+          title: '北条領・地方絵図',
+          gridType: 'hex',
+          objects: objs,
+          routes: [
+            { id: 'cr_1', fromId: 'c_2', toId: 'c_1', name: '表街道', type: 'road', distance: '12 里', notes: '商人の往来が多い。' },
+            { id: 'cr_2', fromId: 'c_1', toId: 'c_3', name: '東国境街道', type: 'road', distance: '15 里', notes: '通行手形が必要。' },
+            { id: 'cr_3', fromId: 'c_1', toId: 'c_4', name: '鉱石運搬路', type: 'trail', distance: '10 里', notes: '急勾配の山道。' }
+          ],
+          groups: []
+        };
+      }
+
+      if (mode === 'city') {
+        const objs = [
+          { id: 'u_1', name: 'セントラル時計台広場', type: 'plaza', col: 4, row: 3, faction: '中央管理区', factionColor: '#34d399', notes: '街のシンボルである大時計台がそびえる待ち合わせ場所。' },
+          { id: 'u_2', name: '王立魔導・科学学園', type: 'facility', col: 2, row: 2, faction: '学園自治区', factionColor: '#38bdf8', notes: '広大な敷地を持つ全寮制の総合学園。', tiles: [{col:1,row:1},{col:2,row:1},{col:1,row:2},{col:2,row:2}] },
+          { id: 'u_3', name: 'グラン・バザール商業区', type: 'commercial', col: 6, row: 3, faction: '商業組合', factionColor: '#fbbf24', notes: '昼夜を問わず賑わうアーケード街と露天市場。', tiles: [{col:6,row:3},{col:7,row:3}] },
+          { id: 'u_4', name: '中央ターミナル駅', type: 'station_gate', col: 4, row: 5, faction: '鉄道公社', factionColor: '#a78bfa', notes: '他都市からの列車が発着する玄関口。' }
+        ];
+        objs.forEach(o => setObjectCoordsFromGrid(o, 'square'));
+        return {
+          title: '学園都市アルカディア・市街図',
+          gridType: 'square',
+          objects: objs,
+          routes: [
+            { id: 'ur_1', fromId: 'u_4', toId: 'u_1', name: 'ケヤキ並木大通り', type: 'avenue', distance: '450 m', notes: '駅から広場へ直結するメインストリート。' },
+            { id: 'ur_2', fromId: 'u_1', toId: 'u_2', name: 'アカデミア通り', type: 'avenue', distance: '600 m', notes: '朝夕は学生で賑わう。' },
+            { id: 'ur_3', fromId: 'u_1', toId: 'u_3', name: '東市場通り', type: 'avenue', distance: '380 m', notes: '屋台が並ぶ賑やかな通り。' }
+          ],
+          groups: [
+            { id: 'ug_1', name: '学園文教エリア', nodeIds: ['u_2', 'u_1'], color: '#38bdf8', borderStyle: 'dashed', opacity: 0.14, notes: '治安維持条例が適用される文教地区。' }
+          ]
+        };
+      }
+
+      // デフォルト: SF・宙域/銀河マップ
+      const sampleObjects = [
+        {
+          id: 'obj_1',
+          name: 'アルタイル中央星系',
+          type: 'star_main',
+          col: 2, row: 2,
+          faction: '地球連邦・第4艦隊管区',
+          factionColor: '#38bdf8',
+          notes: '辺境宙域の行政・補給の中枢。軌道エレベーターと大型造船ドックを擁する。\n人口：約18億人 / 治安：良好'
+        },
+        {
+          id: 'obj_2',
+          name: 'ゲートウェイ・プライム',
+          type: 'gate',
+          col: 4, row: 4,
+          faction: '星間航行公社（中立）',
+          factionColor: '#10b981',
+          notes: '首都星系方面へ繋がる超大型位相差ワープゲート。全勢力に開放された非武装中立地帯。'
+        },
+        {
+          id: 'obj_3',
+          name: 'ヘスペリア赤色巨星',
+          type: 'star_giant',
+          col: 7, row: 2,
+          faction: 'ヴァルキリー皇国領',
+          factionColor: '#f43f5e',
+          notes: '強力な太陽風と放射線を発する老齢星。周辺小惑星帯から希少重金属ヘリウム3が採掘される。'
+        },
+        {
+          id: 'obj_4',
+          name: '自由港ニュー・カサブランカ',
+          type: 'station',
+          col: 6, row: 6,
+          faction: '辺境自由貿易ギルド',
+          factionColor: '#f59e0b',
+          notes: '巨大小惑星をくり抜いて建造された独立コロニー。密輸業者や傭兵、情報屋が集まる歓楽街。'
+        },
+        {
+          id: 'obj_5',
+          name: 'タルタロス暗黒星雲（広域）',
+          type: 'nebula',
+          col: 9, row: 4,
+          tiles: [{ col: 9, row: 4 }, { col: 10, row: 4 }, { col: 9, row: 5 }],
+          faction: '未帰属（航行危険区域）',
+          factionColor: '#a855f7',
+          notes: '複数セクターにまたがる濃密な電離ガス雲。内部に古代文明の遺棄艦隊が眠ると噂される。'
+        },
+        {
+          id: 'obj_6',
+          name: '植民星エリュシオン',
+          type: 'planet',
+          col: 3, row: 7,
+          faction: '地球連邦',
+          factionColor: '#38bdf8',
+          notes: '地球型環境を持つ農業・バイオ研究惑星。連邦辺境域の食糧自給を支える重要拠点。'
+        }
+      ];
+
+      sampleObjects.forEach(obj => setObjectCoordsFromGrid(obj, 'hex'));
+
+      const sampleRoutes = [
+        {
+          id: 'rt_1',
+          fromId: 'obj_1',
+          toId: 'obj_2',
+          name: '連邦幹線ハイパーレーン',
+          type: 'hyperlane',
+          distance: '3 LY',
+          notes: '巡回艦隊による定期警備あり。大型輸送船団の主要ルート（所要約2日）。'
+        },
+        {
+          id: 'rt_2',
+          fromId: 'obj_2',
+          toId: 'obj_3',
+          name: '国境連絡航路',
+          type: 'standard',
+          distance: '4 LY',
+          notes: '中間地点に連邦・皇国合同の検問ブイが設置されている。'
+        },
+        {
+          id: 'rt_3',
+          fromId: 'obj_2',
+          toId: 'obj_4',
+          name: 'ギルド交易路',
+          type: 'hyperlane',
+          distance: '3 LY',
+          notes: '通行税を支払えば民間船も高速跳躍が可能。'
+        },
+        {
+          id: 'rt_4',
+          fromId: 'obj_4',
+          toId: 'obj_5',
+          name: '密輸業者の抜け道',
+          type: 'hazard',
+          distance: '3 LY',
+          notes: '重力異常とデブリが多く、熟練の航法士が不可欠。'
+        },
+        {
+          id: 'rt_5',
+          fromId: 'obj_1',
+          toId: 'obj_6',
+          name: '穀物輸送ルート',
+          type: 'standard',
+          distance: '5 LY',
+          notes: '安定した通常航路。'
+        }
+      ];
+
+      const sampleGroups = [
+        {
+          id: 'grp_1',
+          name: '地球連邦・第4防衛管区',
+          nodeIds: ['obj_1', 'obj_2', 'obj_6'],
+          color: '#38bdf8',
+          borderStyle: 'dashed',
+          opacity: 0.14,
+          notes: '連邦宇宙軍第4艦隊が防衛を担当する中核セクター群。'
+        }
+      ];
+
+      return {
+        title: '第04辺境宙域：アルタイル・セクター',
+        gridType: 'hex',
+        objects: sampleObjects,
+        routes: sampleRoutes,
+        groups: sampleGroups
+      };
+    }
+
+    function setObjectCoordsFromGrid(obj, gridType) {
+      if (obj.tiles && obj.tiles.length > 0) {
+        let sumX = 0, sumY = 0;
+        obj.tiles.forEach(t => {
+          const p = gridCellToWorld(t.col, t.row, gridType);
+          sumX += p.x;
+          sumY += p.y;
+        });
+        obj.x = sumX / obj.tiles.length;
+        obj.y = sumY / obj.tiles.length;
+      } else {
+        const pos = gridCellToWorld(obj.col || 0, obj.row || 0, gridType);
+        obj.x = pos.x;
+        obj.y = pos.y;
+      }
+    }
+
+    // ==========================================
+    // 4. グリッド・座標・距離・凸包計算ユーティリティ
+    // ==========================================
+    function gridCellToWorld(col, row, type = state.gridType) {
+      if (type === 'hex') {
+        const r = state.hexRadius;
+        const w = r * 1.5;
+        const h = r * Math.sqrt(3);
+        const x = col * w + r;
+        const y = row * h + ((col % 2 !== 0) ? h / 2 : 0) + h / 2;
+        return { x, y };
+      } else {
+        const s = state.squareSize;
+        return {
+          x: col * s + s / 2,
+          y: row * s + s / 2
+        };
+      }
+    }
+
+    function worldToGridCell(wx, wy, type = state.gridType) {
+      if (type === 'hex') {
+        const r = state.hexRadius;
+        const w = r * 1.5;
+        const h = r * Math.sqrt(3);
+        const approxCol = Math.round((wx - r) / w);
+        let bestCol = Math.max(0, Math.min(state.gridCols - 1, approxCol));
+        let bestRow = 0;
+        let minDist = Infinity;
+
+        for (let c = Math.max(0, approxCol - 1); c <= Math.min(state.gridCols - 1, approxCol + 1); c++) {
+          const offsetY = (c % 2 !== 0) ? h / 2 : 0;
+          const approxRow = Math.round((wy - h / 2 - offsetY) / h);
+          for (let rw = Math.max(0, approxRow - 1); rw <= Math.min(state.gridRows - 1, approxRow + 1); rw++) {
+            const center = gridCellToWorld(c, rw, 'hex');
+            const d = Math.hypot(wx - center.x, wy - center.y);
+            if (d < minDist) {
+              minDist = d;
+              bestCol = c;
+              bestRow = rw;
+            }
+          }
+        }
+        return { col: bestCol, row: bestRow };
+      } else if (type === 'square') {
+        const s = state.squareSize;
+        const col = Math.max(0, Math.min(state.gridCols - 1, Math.floor(wx / s)));
+        const row = Math.max(0, Math.min(state.gridRows - 1, Math.floor(wy / s)));
+        return { col, row };
+      } else {
+        const col = Math.max(0, Math.floor(wx / 100));
+        const row = Math.max(0, Math.floor(wy / 100));
+        return { col, row };
+      }
+    }
+
+    function formatSectorCode(col, row) {
+      const cStr = String(col + 1).padStart(2, '0');
+      const rStr = String(row + 1).padStart(2, '0');
+      return `${cStr}${rStr}`;
+    }
+
+    function calcHexDistance(col1, row1, col2, row2) {
+      const toCube = (c, r) => {
+        const x = c;
+        const z = r - (c - (c & 1)) / 2;
+        const y = -x - z;
+        return { x, y, z };
+      };
+      const a = toCube(col1, row1);
+      const b = toCube(col2, row2);
+      return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z));
+    }
+
+    function calculateRouteDistanceText(objA, objB) {
+      const unit = getCurrentModeConfig().distanceUnit;
+      if (!objA || !objB) return `1 ${unit}`;
+      if (state.gridType === 'hex') {
+        const cA = worldToGridCell(objA.x, objA.y, 'hex');
+        const cB = worldToGridCell(objB.x, objB.y, 'hex');
+        const dist = calcHexDistance(cA.col, cA.row, cB.col, cB.row);
+        return `${Math.max(1, dist)} ${unit}`;
+      } else if (state.gridType === 'square') {
+        const cA = worldToGridCell(objA.x, objA.y, 'square');
+        const cB = worldToGridCell(objB.x, objB.y, 'square');
+        const dist = Math.round(Math.hypot(cA.col - cB.col, cA.row - cB.row));
+        return `${Math.max(1, dist)} ${unit}`;
+      } else {
+        const pxDist = Math.hypot(objA.x - objB.x, objA.y - objB.y);
+        const val = (pxDist / 85).toFixed(1);
+        return `${val} ${unit}`;
+      }
+    }
+
+    // 2. グループ囲み用：複数天体の周囲に余白付き凸包（Convex Hull）ポリゴンを生成
+    function computeGroupPolygon(group) {
+      if (group.points && group.points.length >= 3) {
+        return group.points;
+      }
+      if (!group.nodeIds || group.nodeIds.length === 0) return [];
+
+      const memberObjs = group.nodeIds
+        .map(id => state.objects.find(o => o.id === id))
+        .filter(Boolean);
+
+      if (memberObjs.length === 0) return [];
+
+      // 各拠点の周囲にパディングリングのサンプル点を生成して丸みのある囲みを作る
+      const pad = 54;
+      const samplePts = [];
+      const steps = 12;
+      memberObjs.forEach(o => {
+        const r = (o.tiles && o.tiles.length > 1) ? pad + 26 : pad;
+        for (let i = 0; i < steps; i++) {
+          const ang = (Math.PI * 2 * i) / steps;
+          samplePts.push({
+            x: o.x + Math.cos(ang) * r,
+            y: o.y + Math.sin(ang) * r
+          });
+        }
+      });
+
+      return convexHull(samplePts);
+    }
+
+    function convexHull(points) {
+      if (points.length <= 3) return points;
+      const sorted = points.slice().sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
+      const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+      const lower = [];
+      for (const p of sorted) {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+          lower.pop();
+        }
+        lower.push(p);
+      }
+      const upper = [];
+      for (let i = sorted.length - 1; i >= 0; i--) {
+        const p = sorted[i];
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+          upper.pop();
+        }
+        upper.push(p);
+      }
+      upper.pop();
+      lower.pop();
+      return lower.concat(upper);
+    }
+
+    function pointInPolygon(x, y, poly) {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i].x, yi = poly[i].y;
+        const xj = poly[j].x, yj = poly[j].y;
+        const intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi + 0.00001) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    // ==========================================
+    // 5. Canvas 初期化と描画パイプライン
+    // ==========================================
+    const canvas = document.getElementById('starMapCanvas');
+    const ctx = canvas.getContext('2d');
+    const container = document.getElementById('canvasContainer');
+
+    function initBackgroundStars() {
+      state.bgStars = [];
+      for (let i = 0; i < 180; i++) {
+        state.bgStars.push({
+          x: Math.random() * 2400 - 400,
+          y: Math.random() * 1800 - 300,
+          size: Math.random() * 1.6 + 0.4,
+          alpha: Math.random() * 0.55 + 0.15,
+          tint: Math.random() > 0.8 ? '#7dd3fc' : '#e2e8f0'
+        });
+      }
+    }
+
+    function resizeCanvas() {
+      const rect = container.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      render();
+    }
+
+    function render(isExport = false) {
+      const rect = container.getBoundingClientRect();
+      const width = isExport ? canvas.width : rect.width;
+      const height = isExport ? canvas.height : rect.height;
+      const modeCfg = getCurrentModeConfig();
+
+      // 1. モードに応じた背景描画
+      ctx.save();
+      ctx.fillStyle = modeCfg.bgColor;
+      ctx.fillRect(0, 0, width, height);
+
+      const radGrad = ctx.createRadialGradient(width * 0.45, height * 0.45, 20, width * 0.5, height * 0.5, Math.max(width, height) * 0.75);
+      radGrad.addColorStop(0, modeCfg.radInner);
+      radGrad.addColorStop(1, modeCfg.radOuter);
+      ctx.fillStyle = radGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      // 2. カメラ変換適用
+      ctx.translate(state.camera.x, state.camera.y);
+      ctx.scale(state.camera.zoom, state.camera.zoom);
+
+      // 3. 背景の遠方恒星（SFモード時のみ）
+      if (modeCfg.showStars) {
+        state.bgStars.forEach(s => {
+          ctx.fillStyle = s.tint;
+          ctx.globalAlpha = s.alpha;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+      }
+
+      // 4. グリッド描画
+      drawGridLayer(modeCfg);
+
+      // 5. 複数タイル占有天体のタイルハイライト描画 & 配置選択中タイルのプレビュー
+      drawMultiTileHighlights();
+
+      // 6. グループ囲みレイヤー描画（天体・ルートの下層）
+      drawGroupsLayer();
+
+      // 7. グループ作成中のプレビュー描画
+      drawDraftGroupPreview();
+
+      // 8. ルート（航路・街道・動線）描画
+      drawRoutesLayer(modeCfg);
+
+      // 9. ルート接続中のプレビュー線
+      if (state.tool === 'route' && state.pendingRouteFromId && pointerState.worldPos) {
+        const fromObj = state.objects.find(o => o.id === state.pendingRouteFromId);
+        if (fromObj) {
+          ctx.save();
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(fromObj.x, fromObj.y);
+          ctx.lineTo(pointerState.worldPos.x, pointerState.worldPos.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // 10. 天体・拠点オブジェクト描画
+      drawObjectsLayer(modeCfg);
+
+      ctx.restore();
+    }
+
+    function drawSingleCellPath(col, row, type = state.gridType) {
+      if (type === 'hex') {
+        const r = state.hexRadius;
+        const center = gridCellToWorld(col, row, 'hex');
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const angle = (Math.PI / 180) * (60 * i);
+          const vx = center.x + r * Math.cos(angle);
+          const vy = center.y + r * Math.sin(angle);
+          if (i === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+        ctx.closePath();
+      } else {
+        const s = state.squareSize;
+        ctx.beginPath();
+        ctx.rect(col * s, row * s, s, s);
+      }
+    }
+
+    function drawGridLayer(modeCfg) {
+      ctx.save();
+      if (state.gridType === 'hex') {
+        const r = state.hexRadius;
+        const h = r * Math.sqrt(3);
+        ctx.strokeStyle = modeCfg.gridStroke;
+        ctx.lineWidth = 1;
+        ctx.font = '10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = modeCfg.coordColor;
+
+        for (let c = 0; c < state.gridCols; c++) {
+          for (let rw = 0; rw < state.gridRows; rw++) {
+            const center = gridCellToWorld(c, rw, 'hex');
+            drawSingleCellPath(c, rw, 'hex');
+            ctx.stroke();
+
+            if (state.showCoords && state.camera.zoom >= 0.55) {
+              ctx.fillText(formatSectorCode(c, rw), center.x, center.y - h / 2 + 13);
+            }
+          }
+        }
+      } else if (state.gridType === 'square') {
+        const s = state.squareSize;
+        ctx.strokeStyle = modeCfg.gridStroke;
+        ctx.lineWidth = 1;
+        ctx.font = '10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = modeCfg.coordColor;
+
+        for (let c = 0; c < state.gridCols; c++) {
+          for (let rw = 0; rw < state.gridRows; rw++) {
+            const x = c * s;
+            const y = rw * s;
+            ctx.strokeRect(x, y, s, s);
+            if (state.showCoords && state.camera.zoom >= 0.55) {
+              ctx.fillText(formatSectorCode(c, rw), x + 6, y + 14);
+            }
+          }
+        }
+      } else {
+        const totalW = state.gridCols * 80;
+        const totalH = state.gridRows * 80;
+        ctx.strokeStyle = modeCfg.gridStroke;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 1;
+        const step = 100;
+        for (let x = 0; x <= totalW; x += step) {
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, totalH); ctx.stroke();
+        }
+        for (let y = 0; y <= totalH; y += step) {
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(totalW, y); ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // 4. 複数タイル占有天体の領域ハイライト＆選択中のタイル描画
+    function drawMultiTileHighlights() {
+      if (state.gridType === 'none') return;
+      ctx.save();
+
+      // すでに配置済みの複数タイル天体の占有マスを描画
+      state.objects.forEach(obj => {
+        if (obj.tiles && obj.tiles.length > 1) {
+          const meta = getObjectMeta(obj.type);
+          const baseColor = obj.factionColor || meta.color;
+          obj.tiles.forEach(t => {
+            drawSingleCellPath(t.col, t.row);
+            ctx.fillStyle = hexToRgba(baseColor, 0.16);
+            ctx.fill();
+            ctx.strokeStyle = hexToRgba(baseColor, 0.55);
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          });
+        }
+      });
+
+      // 「複数タイル指定」モードで現在選択中のタイルを描画
+      if (state.tool === 'add' && state.addPlacementMode === 'multi' && state.selectedTiles.length > 0) {
+        state.selectedTiles.forEach(t => {
+          drawSingleCellPath(t.col, t.row);
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.25)';
+          ctx.fill();
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([4, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        });
+      }
+
+      ctx.restore();
+    }
+
+    // 2. グループ囲みレイヤー描画
+    function drawGroupsLayer() {
+      state.groups.forEach(grp => {
+        const poly = computeGroupPolygon(grp);
+        if (!poly || poly.length < 3) return;
+
+        const isSelected = (state.selectedType === 'group' && state.selectedId === grp.id);
+        const color = grp.color || '#38bdf8';
+        const opacity = grp.opacity !== undefined ? grp.opacity : 0.15;
+
+        ctx.save();
+        ctx.beginPath();
+        poly.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        ctx.closePath();
+
+        // 塗りつぶし
+        ctx.fillStyle = hexToRgba(color, isSelected ? Math.min(0.45, opacity + 0.1) : opacity);
+        ctx.fill();
+
+        // 枠線スタイル
+        if (grp.borderStyle === 'glow') {
+          ctx.shadowColor = color;
+          ctx.shadowBlur = isSelected ? 18 : 12;
+          ctx.setLineDash([]);
+        } else if (grp.borderStyle === 'solid') {
+          ctx.setLineDash([]);
+        } else {
+          ctx.setLineDash([8, 6]);
+        }
+
+        ctx.strokeStyle = isSelected ? '#ffffff' : color;
+        ctx.lineWidth = isSelected ? 2.8 : 2;
+        ctx.stroke();
+
+        // グループ名バッジ（ポリゴン上端付近に配置）
+        if (grp.name) {
+          ctx.shadowBlur = 0;
+          ctx.setLineDash([]);
+          let topPt = poly[0];
+          poly.forEach(p => { if (p.y < topPt.y) topPt = p; });
+
+          ctx.font = 'bold 11px "Inter", "Noto Sans JP", sans-serif';
+          const tw = ctx.measureText(grp.name).width;
+          const badgeW = tw + 16;
+          const badgeH = 20;
+          const bx = topPt.x - badgeW / 2;
+          const by = topPt.y - badgeH / 2;
+
+          ctx.fillStyle = 'rgba(5, 8, 17, 0.88)';
+          ctx.strokeStyle = isSelected ? '#ffffff' : color;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, badgeW, badgeH, 999);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = isSelected ? '#ffffff' : color;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(grp.name, topPt.x, topPt.y + 0.5);
+        }
+
+        ctx.restore();
+      });
+    }
+
+    function drawDraftGroupPreview() {
+      if (state.tool !== 'group') return;
+      ctx.save();
+
+      if (state.groupCreateMethod === 'nodes' && state.draftGroupNodeIds.length > 0) {
+        // 選択中ノードをハイライト
+        state.draftGroupNodeIds.forEach(id => {
+          const obj = state.objects.find(o => o.id === id);
+          if (!obj) return;
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(obj.x, obj.y, 26, 0, Math.PI * 2);
+          ctx.stroke();
+        });
+
+        // 仮の囲みポリゴン表示
+        const tempPoly = computeGroupPolygon({ nodeIds: state.draftGroupNodeIds });
+        if (tempPoly.length >= 3) {
+          ctx.beginPath();
+          tempPoly.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(34, 211, 238, 0.12)';
+          ctx.fill();
+          ctx.strokeStyle = '#22d3ee';
+          ctx.setLineDash([6, 4]);
+          ctx.stroke();
+        }
+      } else if (state.groupCreateMethod === 'points' && state.draftGroupPoints.length > 0) {
+        ctx.strokeStyle = '#22d3ee';
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.14)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+
+        ctx.beginPath();
+        state.draftGroupPoints.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+        if (pointerState.worldPos) {
+          ctx.lineTo(pointerState.worldPos.x, pointerState.worldPos.y);
+        }
+        if (state.draftGroupPoints.length >= 3) {
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        state.draftGroupPoints.forEach(p => {
+          ctx.fillStyle = '#22d3ee';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+
+      ctx.restore();
+    }
+
+    function drawRoutesLayer(modeCfg) {
+      state.routes.forEach(route => {
+        const fromObj = state.objects.find(o => o.id === route.fromId);
+        const toObj = state.objects.find(o => o.id === route.toId);
+        if (!fromObj || !toObj) return;
+
+        const style = getRouteMeta(route.type);
+        const isSelected = (state.selectedType === 'route' && state.selectedId === route.id);
+        const activeColor = route.customColor || style.color;
+
+        ctx.save();
+        ctx.shadowColor = isSelected ? '#ffffff' : activeColor;
+        ctx.shadowBlur = isSelected ? 14 : 6;
+        ctx.strokeStyle = isSelected ? '#ffffff' : activeColor;
+        ctx.lineWidth = isSelected ? style.width + 1.8 : style.width;
+        ctx.setLineDash(style.dash);
+
+        ctx.beginPath();
+        ctx.moveTo(fromObj.x, fromObj.y);
+        ctx.lineTo(toObj.x, toObj.y);
+        ctx.stroke();
+
+        if (route.type === 'hyperlane') {
+          ctx.setLineDash([]);
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+          ctx.beginPath();
+          ctx.moveTo(fromObj.x, fromObj.y);
+          ctx.lineTo(toObj.x, toObj.y);
+          ctx.stroke();
+        }
+
+        if (state.showDistance && (route.distance || route.name)) {
+          const midX = (fromObj.x + toObj.x) / 2;
+          const midY = (fromObj.y + toObj.y) / 2;
+          const label = route.distance ? route.distance : route.name;
+
+          ctx.shadowBlur = 0;
+          ctx.setLineDash([]);
+          ctx.font = '600 10px "JetBrains Mono", "Noto Sans JP", sans-serif';
+          const textW = ctx.measureText(label).width;
+          const padX = 6;
+          const boxH = 16;
+
+          ctx.fillStyle = isSelected ? 'rgba(34, 211, 238, 0.92)' : modeCfg.labelBg;
+          ctx.strokeStyle = isSelected ? '#ffffff' : hexToRgba(activeColor, 0.5);
+          ctx.lineWidth = 1;
+
+          ctx.beginPath();
+          ctx.roundRect(midX - textW / 2 - padX, midY - boxH / 2, textW + padX * 2, boxH, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = isSelected ? '#050811' : modeCfg.labelText;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, midX, midY + 0.5);
+        }
+
+        ctx.restore();
+      });
+    }
+
+    function drawObjectsLayer(modeCfg) {
+      state.objects.forEach(obj => {
+        const meta = getObjectMeta(obj.type);
+        const isSelected = (state.selectedType === 'object' && state.selectedId === obj.id);
+        const isRouteOrigin = (state.tool === 'route' && state.pendingRouteFromId === obj.id);
+        const primaryColor = obj.factionColor || meta.color;
+
+        ctx.save();
+        ctx.translate(obj.x, obj.y);
+
+        // 1. 選択リング / ルート始点リング
+        if (isSelected || isRouteOrigin) {
+          ctx.strokeStyle = isRouteOrigin ? '#fbbf24' : '#ffffff';
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.arc(0, 0, 24, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // 2. 識別カラー外周リング（設定されている場合）
+        if (obj.factionColor) {
+          ctx.strokeStyle = obj.factionColor;
+          ctx.lineWidth = 2.2;
+          ctx.globalAlpha = 0.88;
+          ctx.beginPath();
+          ctx.arc(0, 0, 18, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+
+        // 3. 種別ごとのカスタムベクターアイコン描画
+        ctx.shadowColor = meta.glow;
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = primaryColor;
+        ctx.strokeStyle = primaryColor;
+
+        renderIconByType(ctx, obj.type);
+
+        // 4. 名称ラベル
+        ctx.shadowBlur = 0;
+        ctx.font = '600 11.5px "Inter", "Noto Sans JP", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        const labelY = 22;
+        const textWidth = ctx.measureText(obj.name).width;
+
+        ctx.fillStyle = modeCfg.labelBg;
+        ctx.beginPath();
+        ctx.roundRect(-textWidth / 2 - 5, labelY - 2, textWidth + 10, 16, 4);
+        ctx.fill();
+
+        ctx.fillStyle = isSelected ? '#67e8f9' : modeCfg.labelText;
+        ctx.fillText(obj.name, 0, labelY);
+
+        if (obj.faction && (state.camera.zoom >= 0.85 || isSelected)) {
+          ctx.font = '10px "Noto Sans JP", sans-serif';
+          ctx.fillStyle = obj.factionColor || '#94a3b8';
+          ctx.fillText(`[${obj.faction}]`, 0, labelY + 15);
+        }
+
+        ctx.restore();
+      });
+    }
+
+    // 1. 銀河群・銀河団・超銀河団＆全モードアイコン描画
+    function renderIconByType(ctx, type) {
+      if (type === 'star_main' || type === 'star_giant') {
+        const coreR = type === 'star_giant' ? 10 : 7.5;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(-coreR - 6, 0); ctx.lineTo(coreR + 6, 0);
+        ctx.moveTo(0, -coreR - 6); ctx.lineTo(0, coreR + 6);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, 0, coreR * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (type === 'planet') {
+        ctx.beginPath();
+        ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 13, 4.2, -0.35, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (type === 'station') {
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-7, -7, 14, 14);
+        ctx.beginPath();
+        ctx.moveTo(-11, 0); ctx.lineTo(11, 0);
+        ctx.moveTo(0, -11); ctx.lineTo(0, 11);
+        ctx.stroke();
+        ctx.fillRect(-3, -3, 6, 6);
+      } else if (type === 'gate') {
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (type === 'nebula') {
+        ctx.globalAlpha = 0.38;
+        ctx.beginPath();
+        ctx.arc(-4, -2, 11, 0, Math.PI * 2);
+        ctx.arc(5, 3, 9, 0, Math.PI * 2);
+        ctx.arc(2, -5, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.fillRect(-1.5, -1.5, 3, 3);
+      } else if (type === 'outpost') {
+        ctx.beginPath();
+        ctx.moveTo(0, -10); ctx.lineTo(9, 8); ctx.lineTo(0, 4); ctx.lineTo(-9, 8);
+        ctx.closePath();
+        ctx.fill();
+      } else if (type === 'galaxy_group') {
+        // 銀河群: 複数の小さな渦巻楕円銀河が寄り添う表現
+        const subGalaxies = [
+          { x: -5, y: -4, rx: 5.5, ry: 2.5, rot: -0.4 },
+          { x: 6,  y: -2, rx: 4.5, ry: 2.0, rot: 0.5 },
+          { x: 0,  y: 6,  rx: 5.0, ry: 2.2, rot: 0.1 }
+        ];
+        subGalaxies.forEach(g => {
+          ctx.save();
+          ctx.translate(g.x, g.y);
+          ctx.rotate(g.rot);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, g.rx, g.ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(0, 0, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        });
+      } else if (type === 'galaxy_cluster') {
+        // 銀河団: 重力ハロー円＋多数の銀河クラスター点群
+        ctx.save();
+        ctx.globalAlpha = 0.22;
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([2, 2]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const pts = [[0,0], [-6,-5], [6,-4], [-5,6], [6,5], [0,-8], [8,0], [-8,1]];
+        pts.forEach(([px, py], i) => {
+          ctx.beginPath();
+          ctx.arc(px, py, i === 0 ? 3.2 : 2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      } else if (type === 'supercluster') {
+        // 超銀河団: フィラメント構造で結ばれた巨大超構造
+        ctx.save();
+        const nodes = [[-9,-6], [0,-9], [9,-4], [-6,5], [3,3], [8,8], [-1,10]];
+        ctx.lineWidth = 1.5;
+        ctx.globalAlpha = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(-9,-6); ctx.lineTo(0,-9); ctx.lineTo(9,-4); ctx.lineTo(3,3); ctx.lineTo(-6,5); ctx.closePath();
+        ctx.moveTo(3,3); ctx.lineTo(8,8); ctx.lineTo(-1,10); ctx.lineTo(-6,5);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        nodes.forEach(([nx, ny], idx) => {
+          ctx.beginPath();
+          ctx.arc(nx, ny, idx % 2 === 0 ? 3 : 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      } else if (type === 'capital' || type === 'castle_town') {
+        // 王都・城下町: 王冠/天守シルエット
+        ctx.beginPath();
+        ctx.moveTo(-9, 7); ctx.lineTo(-9, -4); ctx.lineTo(-4, 1); ctx.lineTo(0, -8);
+        ctx.lineTo(4, 1); ctx.lineTo(9, -4); ctx.lineTo(9, 7);
+        ctx.closePath();
+        ctx.fill();
+      } else if (type === 'city' || type === 'village' || type === 'residential') {
+        // 都市・村・居住区: 二重円／家アイコン
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 8, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, 4, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (type === 'mountain' || type === 'mine') {
+        // 山脈・鉱山: ツインピーク
+        ctx.beginPath();
+        ctx.moveTo(-12, 8); ctx.lineTo(-3, -8); ctx.lineTo(3, 2); ctx.lineTo(7, -4); ctx.lineTo(13, 8);
+        ctx.closePath();
+        ctx.fill();
+      } else if (type === 'forest') {
+        // 森林: 針葉樹シルエット
+        ctx.beginPath();
+        ctx.moveTo(0, -11); ctx.lineTo(8, 1); ctx.lineTo(3, 1); ctx.lineTo(10, 9);
+        ctx.lineTo(-10, 9); ctx.lineTo(-3, 1); ctx.lineTo(-8, 1);
+        ctx.closePath();
+        ctx.fill();
+      } else if (type === 'port' || type === 'lake') {
+        // 港・湖: 錨/波紋
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, -4, 3, 0, Math.PI * 2);
+        ctx.moveTo(0, -1); ctx.lineTo(0, 9);
+        ctx.moveTo(-7, 4); ctx.quadraticCurveTo(0, 11, 7, 4);
+        ctx.stroke();
+      } else if (type === 'facility' || type === 'commercial' || type === 'hideout') {
+        // 施設・商業区・拠点: 建築ブロック
+        ctx.fillRect(-8, -8, 16, 16);
+        ctx.fillStyle = '#090f1e';
+        ctx.fillRect(-4, -4, 3, 3);
+        ctx.fillRect(1, -4, 3, 3);
+        ctx.fillRect(-4, 1, 3, 3);
+        ctx.fillRect(1, 1, 3, 3);
+      } else {
+        // その他汎用ダイヤマーカー
+        ctx.beginPath();
+        ctx.moveTo(0, -9); ctx.lineTo(9, 0); ctx.lineTo(0, 9); ctx.lineTo(-9, 0);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    function hexToRgba(hex, alpha) {
+      if (!hex || !hex.startsWith('#')) return `rgba(56, 189, 248, ${alpha})`;
+      const clean = hex.replace('#', '');
+      const full = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean;
+      const num = parseInt(full, 16);
+      const r = (num >> 16) & 255;
+      const g = (num >> 8) & 255;
+      const b = num & 255;
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    // ==========================================
+    // 6. ヒット判定とポインター・タッチ操作
+    // ==========================================
+    const pointerState = {
+      activePointers: new Map(),
+      isDraggingCanvas: false,
+      draggingObjectId: null,
+      dragStartScreen: { x: 0, y: 0 },
+      dragStartCamera: { x: 0, y: 0 },
+      dragObjectOffset: { x: 0, y: 0 },
+      hasMoved: false,
+      lastPinchDist: null,
+      worldPos: null
+    };
+
+    function screenToWorld(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      const sx = clientX - rect.left;
+      const sy = clientY - rect.top;
+      return {
+        x: (sx - state.camera.x) / state.camera.zoom,
+        y: (sy - state.camera.y) / state.camera.zoom
+      };
+    }
+
+    function hitTestObject(wx, wy) {
+      const hitRadius = 24 / Math.max(0.7, Math.min(1.4, state.camera.zoom));
+      for (let i = state.objects.length - 1; i >= 0; i--) {
+        const o = state.objects[i];
+        if (Math.hypot(wx - o.x, wy - o.y) <= hitRadius) {
+          return o;
+        }
+      }
+      return null;
+    }
+
+    function hitTestRoute(wx, wy) {
+      const threshold = 12 / Math.max(0.7, Math.min(1.4, state.camera.zoom));
+      for (let i = state.routes.length - 1; i >= 0; i--) {
+        const r = state.routes[i];
+        const a = state.objects.find(o => o.id === r.fromId);
+        const b = state.objects.find(o => o.id === r.toId);
+        if (!a || !b) continue;
+        const dist = pointToSegmentDistance(wx, wy, a.x, a.y, b.x, b.y);
+        if (dist <= threshold) return r;
+      }
+      return null;
+    }
+
+    function hitTestGroup(wx, wy) {
+      for (let i = state.groups.length - 1; i >= 0; i--) {
+        const g = state.groups[i];
+        const poly = computeGroupPolygon(g);
+        if (poly.length >= 3 && pointInPolygon(wx, wy, poly)) {
+          return g;
+        }
+      }
+      return null;
+    }
+
+    function pointToSegmentDistance(px, py, x1, y1, x2, y2) {
+      const l2 = (x2 - x1) ** 2 + (y2 - y1) ** 2;
+      if (l2 === 0) return Math.hypot(px - x1, py - y1);
+      let t = ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1)));
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      pointerState.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      pointerState.hasMoved = false;
+
+      if (pointerState.activePointers.size === 2) {
+        const pts = Array.from(pointerState.activePointers.values());
+        pointerState.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        pointerState.isDraggingCanvas = false;
+        pointerState.draggingObjectId = null;
+        return;
+      }
+
+      const wPos = screenToWorld(e.clientX, e.clientY);
+      pointerState.worldPos = wPos;
+      pointerState.dragStartScreen = { x: e.clientX, y: e.clientY };
+      pointerState.dragStartCamera = { x: state.camera.x, y: state.camera.y };
+
+      const hitObj = hitTestObject(wPos.x, wPos.y);
+
+      if (state.tool === 'select' && hitObj) {
+        pointerState.draggingObjectId = hitObj.id;
+        pointerState.dragObjectOffset = { x: wPos.x - hitObj.x, y: wPos.y - hitObj.y };
+        selectEntity('object', hitObj.id, false);
+      } else {
+        pointerState.isDraggingCanvas = true;
+      }
+      render();
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (pointerState.activePointers.has(e.pointerId)) {
+        pointerState.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      const wPos = screenToWorld(e.clientX, e.clientY);
+      pointerState.worldPos = wPos;
+      updateCursorCoordDisplay(wPos);
+
+      if (pointerState.activePointers.size === 2) {
+        const pts = Array.from(pointerState.activePointers.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (pointerState.lastPinchDist) {
+          const factor = dist / pointerState.lastPinchDist;
+          const midX = (pts[0].x + pts[1].x) / 2;
+          const midY = (pts[0].y + pts[1].y) / 2;
+          applyZoomAtScreenPoint(state.camera.zoom * factor, midX, midY);
+        }
+        pointerState.lastPinchDist = dist;
+        return;
+      }
+
+      if (pointerState.draggingObjectId) {
+        const moveDist = Math.hypot(e.clientX - pointerState.dragStartScreen.x, e.clientY - pointerState.dragStartScreen.y);
+        if (moveDist > 4) pointerState.hasMoved = true;
+
+        const obj = state.objects.find(o => o.id === pointerState.draggingObjectId);
+        if (obj) {
+          let targetX = wPos.x - pointerState.dragObjectOffset.x;
+          let targetY = wPos.y - pointerState.dragObjectOffset.y;
+
+          // 単一タイル配置の天体はグリッド吸着（複数タイル占有天体は相対移動）
+          if (obj.tiles && obj.tiles.length > 1) {
+            const dx = targetX - obj.x;
+            const dy = targetY - obj.y;
+            obj.x = targetX;
+            obj.y = targetY;
+            // ドラッグ終了時にタイル座標も再計算
+          } else if (state.snapToGrid && state.gridType !== 'none') {
+            const cell = worldToGridCell(targetX, targetY);
+            const snapped = gridCellToWorld(cell.col, cell.row);
+            obj.x = snapped.x;
+            obj.y = snapped.y;
+            obj.col = cell.col;
+            obj.row = cell.row;
+          } else {
+            obj.x = targetX;
+            obj.y = targetY;
+          }
+          updateInspectorCoordOnly(obj);
+          render();
+        }
+      } else if (pointerState.isDraggingCanvas) {
+        const dx = e.clientX - pointerState.dragStartScreen.x;
+        const dy = e.clientY - pointerState.dragStartScreen.y;
+        if (Math.hypot(dx, dy) > 4) pointerState.hasMoved = true;
+
+        state.camera.x = pointerState.dragStartCamera.x + dx;
+        state.camera.y = pointerState.dragStartCamera.y + dy;
+        render();
+      } else if ((state.tool === 'route' && state.pendingRouteFromId) || (state.tool === 'group' && state.groupCreateMethod === 'points' && state.draftGroupPoints.length > 0)) {
+        render();
+      }
+    });
+
+    canvas.addEventListener('pointerup', (e) => {
+      const wasMoved = pointerState.hasMoved;
+      const wasDraggingObj = pointerState.draggingObjectId;
+
+      pointerState.activePointers.delete(e.pointerId);
+      if (pointerState.activePointers.size < 2) {
+        pointerState.lastPinchDist = null;
+      }
+      pointerState.isDraggingCanvas = false;
+      pointerState.draggingObjectId = null;
+
+      if (wasDraggingObj && wasMoved) {
+        const draggedObj = state.objects.find(o => o.id === wasDraggingObj);
+        if (draggedObj && draggedObj.tiles && draggedObj.tiles.length > 1 && state.gridType !== 'none') {
+          // 複数タイル占有天体の移動後、中心に最も近いセル基準でタイル群をオフセット更新
+          const oldCenter = draggedObj.tiles.reduce((acc, t) => {
+            const p = gridCellToWorld(t.col, t.row);
+            return { x: acc.x + p.x / draggedObj.tiles.length, y: acc.y + p.y / draggedObj.tiles.length };
+          }, { x: 0, y: 0 });
+          const dx = draggedObj.x - oldCenter.x;
+          const dy = draggedObj.y - oldCenter.y;
+          draggedObj.tiles = draggedObj.tiles.map(t => {
+            const p = gridCellToWorld(t.col, t.row);
+            return worldToGridCell(p.x + dx, p.y + dy);
+          });
+          setObjectCoordsFromGrid(draggedObj, state.gridType);
+        }
+        recalculateConnectedRoutes(wasDraggingObj);
+        saveToLocalStorage();
+        render();
+        return;
+      }
+
+      if (!wasMoved) {
+        const wPos = screenToWorld(e.clientX, e.clientY);
+        handleCanvasTap(wPos.x, wPos.y);
+      }
+    });
+
+    canvas.addEventListener('pointercancel', (e) => {
+      pointerState.activePointers.delete(e.pointerId);
+      pointerState.isDraggingCanvas = false;
+      pointerState.draggingObjectId = null;
+      pointerState.lastPinchDist = null;
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const zoomFactor = e.deltaY < 0 ? 1.12 : 0.89;
+      applyZoomAtScreenPoint(state.camera.zoom * zoomFactor, e.clientX, e.clientY);
+    }, { passive: false });
+
+    function applyZoomAtScreenPoint(newZoom, clientX, clientY) {
+      const clamped = Math.max(0.35, Math.min(2.8, newZoom));
+      const rect = canvas.getBoundingClientRect();
+      const sx = clientX - rect.left;
+      const sy = clientY - rect.top;
+
+      const wx = (sx - state.camera.x) / state.camera.zoom;
+      const wy = (sy - state.camera.y) / state.camera.zoom;
+
+      state.camera.zoom = clamped;
+      state.camera.x = sx - wx * clamped;
+      state.camera.y = sy - wy * clamped;
+
+      document.getElementById('zoomLevelText').textContent = `${Math.round(clamped * 100)}%`;
+      render();
+    }
+
+    // ==========================================
+    // 7. タップ操作のツール別ロジック
+    // ==========================================
+    function handleCanvasTap(wx, wy) {
+      const hitObj = hitTestObject(wx, wy);
+      const hitRoute = hitObj ? null : hitTestRoute(wx, wy);
+      const hitGroup = (!hitObj && !hitRoute) ? hitTestGroup(wx, wy) : null;
+
+      if (state.tool === 'select') {
+        if (hitObj) {
+          selectEntity('object', hitObj.id, true);
+        } else if (hitRoute) {
+          selectEntity('route', hitRoute.id, true);
+        } else if (hitGroup) {
+          selectEntity('group', hitGroup.id, true);
+        } else {
+          clearSelection();
+        }
+      } else if (state.tool === 'add') {
+        // 4. 複数タイル指定モードの場合
+        if (state.addPlacementMode === 'multi' && state.gridType !== 'none') {
+          const cell = worldToGridCell(wx, wy);
+          const idx = state.selectedTiles.findIndex(t => t.col === cell.col && t.row === cell.row);
+          if (idx >= 0) {
+            state.selectedTiles.splice(idx, 1);
+          } else {
+            state.selectedTiles.push(cell);
+          }
+          updateMultiTileUI();
+          render();
+          return;
+        }
+
+        // 単体配置モード
+        if (hitObj) {
+          selectEntity('object', hitObj.id, true);
+          return;
+        }
+        let placeX = wx;
+        let placeY = wy;
+        const cell = worldToGridCell(wx, wy);
+        if (state.snapToGrid && state.gridType !== 'none') {
+          const center = gridCellToWorld(cell.col, cell.row);
+          placeX = center.x;
+          placeY = center.y;
+        }
+        const meta = getObjectMeta(state.spawnType);
+        const newObj = {
+          id: 'obj_' + Date.now(),
+          name: `${meta.defaultName} ${formatSectorCode(cell.col, cell.row)}`,
+          type: state.spawnType,
+          x: placeX,
+          y: placeY,
+          col: cell.col,
+          row: cell.row,
+          faction: '',
+          factionColor: '',
+          notes: ''
+        };
+        state.objects.push(newObj);
+        updateObjectCountBadge();
+        selectEntity('object', newObj.id, true);
+        saveToLocalStorage();
+        showToast(`「${newObj.name}」を配置しました`);
+      } else if (state.tool === 'route') {
+        if (!hitObj) {
+          state.pendingRouteFromId = null;
+          updateRouteHint();
+          render();
+          return;
+        }
+        if (!state.pendingRouteFromId) {
+          state.pendingRouteFromId = hitObj.id;
+          updateRouteHint(hitObj.name);
+          render();
+        } else {
+          if (state.pendingRouteFromId === hitObj.id) {
+            state.pendingRouteFromId = null;
+            updateRouteHint();
+            render();
+            return;
+          }
+          const exists = state.routes.some(r =>
+            (r.fromId === state.pendingRouteFromId && r.toId === hitObj.id) ||
+            (r.fromId === hitObj.id && r.toId === state.pendingRouteFromId)
+          );
+          if (exists) {
+            showToast('この2拠点間にはすでにルートが存在します');
+            state.pendingRouteFromId = null;
+            updateRouteHint();
+            render();
+            return;
+          }
+
+          const fromObj = state.objects.find(o => o.id === state.pendingRouteFromId);
+          const newRoute = {
+            id: 'rt_' + Date.now(),
+            fromId: fromObj.id,
+            toId: hitObj.id,
+            name: `${fromObj.name} - ${hitObj.name}`,
+            type: state.routeSpawnType,
+            distance: calculateRouteDistanceText(fromObj, hitObj),
+            notes: ''
+          };
+          state.routes.push(newRoute);
+          state.pendingRouteFromId = null;
+          updateRouteHint();
+          selectEntity('route', newRoute.id, true);
+          saveToLocalStorage();
+          showToast('新しいルートを接続しました');
+        }
+      } else if (state.tool === 'group') {
+        // 2. グループ囲みツール操作
+        if (state.groupCreateMethod === 'nodes') {
+          if (!hitObj) return;
+          const idx = state.draftGroupNodeIds.indexOf(hitObj.id);
+          if (idx >= 0) {
+            state.draftGroupNodeIds.splice(idx, 1);
+          } else {
+            state.draftGroupNodeIds.push(hitObj.id);
+          }
+          updateGroupDraftUI();
+          render();
+        } else {
+          // 多角形頂点指定モード
+          state.draftGroupPoints.push({ x: wx, y: wy });
+          updateGroupDraftUI();
+          render();
+        }
+      } else if (state.tool === 'delete') {
+        if (hitObj) {
+          deleteObjectById(hitObj.id);
+        } else if (hitRoute) {
+          deleteRouteById(hitRoute.id);
+        } else if (hitGroup) {
+          deleteGroupById(hitGroup.id);
+        }
+      }
+    }
+
+    function recalculateConnectedRoutes(objectId) {
+      state.routes.forEach(r => {
+        if (r.fromId === objectId || r.toId === objectId) {
+          const a = state.objects.find(o => o.id === r.fromId);
+          const b = state.objects.find(o => o.id === r.toId);
+          if (a && b) {
+            r.distance = calculateRouteDistanceText(a, b);
+          }
+        }
+      });
+    }
+
+    // ==========================================
+    // 8. インスペクターUI連携（PC・スマホ対応）
+    // ==========================================
+    const inspectorPanel = document.getElementById('inspectorPanel');
+    const emptyInspectorState = document.getElementById('emptyInspectorState');
+    const objectForm = document.getElementById('objectForm');
+    const routeForm = document.getElementById('routeForm');
+    const groupForm = document.getElementById('groupForm');
+    const deleteSelectedBtn = document.getElementById('deleteSelectedBtn');
+    const mobileOpenInspectorBtn = document.getElementById('mobileOpenInspectorBtn');
+
+    function selectEntity(type, id, openDrawerOnMobile = true) {
+      state.selectedType = type;
+      state.selectedId = id;
+
+      emptyInspectorState.classList.add('hidden');
+      objectForm.classList.add('hidden');
+      routeForm.classList.add('hidden');
+      groupForm.classList.add('hidden');
+      deleteSelectedBtn.classList.remove('hidden');
+
+      if (type === 'object') {
+        const obj = state.objects.find(o => o.id === id);
+        if (!obj) return;
+        objectForm.classList.remove('hidden');
+        document.getElementById('inspectorTitle').textContent = 'NODE // OBJECT DATA';
+
+        populateObjectTypeSelect(obj.type);
+        document.getElementById('objNameInput').value = obj.name;
+        document.getElementById('objTypeSelect').value = obj.type;
+        document.getElementById('objFactionInput').value = obj.faction || '';
+        document.getElementById('objNotesInput').value = obj.notes || '';
+        updateInspectorCoordOnly(obj);
+        syncCustomColorUI(obj.factionColor || '');
+      } else if (type === 'route') {
+        const rt = state.routes.find(r => r.id === id);
+        if (!rt) return;
+        routeForm.classList.remove('hidden');
+        document.getElementById('inspectorTitle').textContent = 'LINK // ROUTE DATA';
+
+        populateRouteTypeSelect(rt.type);
+        const fromObj = state.objects.find(o => o.id === rt.fromId);
+        const toObj = state.objects.find(o => o.id === rt.toId);
+        document.getElementById('routeFromLabel').textContent = fromObj ? fromObj.name : '不明';
+        document.getElementById('routeToLabel').textContent = toObj ? toObj.name : '不明';
+        document.getElementById('routeNameInput').value = rt.name || '';
+        document.getElementById('routeTypeSelect').value = rt.type || 'standard';
+        document.getElementById('routeDistInput').value = rt.distance || '';
+        document.getElementById('routeNotesInput').value = rt.notes || '';
+        document.getElementById('routeCustomColorPicker').value = rt.customColor || getRouteMeta(rt.type).color;
+      } else if (type === 'group') {
+        const grp = state.groups.find(g => g.id === id);
+        if (!grp) return;
+        groupForm.classList.remove('hidden');
+        document.getElementById('inspectorTitle').textContent = 'REGION // GROUP DATA';
+
+        document.getElementById('groupNameInput').value = grp.name || '';
+        document.getElementById('groupBorderStyleSelect').value = grp.borderStyle || 'dashed';
+        const col = grp.color || '#38bdf8';
+        document.getElementById('groupColorPicker').value = col;
+        document.getElementById('groupColorHex').value = col;
+        const opPct = Math.round((grp.opacity !== undefined ? grp.opacity : 0.15) * 100);
+        document.getElementById('groupOpacityInput').value = opPct;
+        document.getElementById('groupOpacityText').textContent = `${opPct}%`;
+        document.getElementById('groupNotesInput').value = grp.notes || '';
+      }
+
+      if (window.innerWidth < 768) {
+        if (openDrawerOnMobile) {
+          openMobileInspector();
+        } else {
+          mobileOpenInspectorBtn.classList.remove('hidden');
+        }
+      }
+      render();
+    }
+
+    function populateObjectTypeSelect(currentVal) {
+      const sel = document.getElementById('objTypeSelect');
+      sel.innerHTML = '';
+      const modeCfg = getCurrentModeConfig();
+      Object.entries(modeCfg.objectTypes).forEach(([k, meta]) => {
+        const opt = document.createElement('option');
+        opt.value = k;
+        opt.textContent = meta.label;
+        sel.appendChild(opt);
+      });
+      // 別モードの種別が設定されている場合も選択肢として維持
+      if (!modeCfg.objectTypes[currentVal]) {
+        const fallback = getObjectMeta(currentVal);
+        const opt = document.createElement('option');
+        opt.value = currentVal;
+        opt.textContent = `${fallback.label} (他モード)`;
+        sel.appendChild(opt);
+      }
+    }
+
+    function populateRouteTypeSelect(currentVal) {
+      const sel = document.getElementById('routeTypeSelect');
+      sel.innerHTML = '';
+      const modeCfg = getCurrentModeConfig();
+      Object.entries(modeCfg.routeTypes).forEach(([k, meta]) => {
+        const opt = document.createElement('option');
+        opt.value = k;
+        opt.textContent = meta.label;
+        sel.appendChild(opt);
+      });
+      if (!modeCfg.routeTypes[currentVal]) {
+        const fallback = getRouteMeta(currentVal);
+        const opt = document.createElement('option');
+        opt.value = currentVal;
+        opt.textContent = fallback.label;
+        sel.appendChild(opt);
+      }
+    }
+
+    function clearSelection() {
+      state.selectedType = null;
+      state.selectedId = null;
+      emptyInspectorState.classList.remove('hidden');
+      objectForm.classList.add('hidden');
+      routeForm.classList.add('hidden');
+      groupForm.classList.add('hidden');
+      deleteSelectedBtn.classList.add('hidden');
+      mobileOpenInspectorBtn.classList.add('hidden');
+      document.getElementById('inspectorTitle').textContent = 'MAP INSPECTOR';
+      closeMobileInspector();
+      render();
+    }
+
+    function openMobileInspector() {
+      inspectorPanel.classList.remove('translate-y-full');
+      mobileOpenInspectorBtn.classList.add('hidden');
+    }
+
+    function closeMobileInspector() {
+      inspectorPanel.classList.add('translate-y-full');
+      if (state.selectedId && window.innerWidth < 768) {
+        mobileOpenInspectorBtn.classList.remove('hidden');
+      }
+    }
+
+    function updateInspectorCoordOnly(obj) {
+      const cell = worldToGridCell(obj.x, obj.y);
+      const code = formatSectorCode(cell.col, cell.row);
+      const tileInfo = (obj.tiles && obj.tiles.length > 1) ? ` (${obj.tiles.length}タイル占有)` : '';
+      document.getElementById('objCoordDisplay').value = state.gridType === 'none'
+        ? `FREE (${Math.round(obj.x)}, ${Math.round(obj.y)})`
+        : `POS ${code}${tileInfo}`;
+    }
+
+    // 3. 識別カラーの自由選択（プリセット＋カラーピッカー＋HEX）同期
+    function syncCustomColorUI(activeColor) {
+      renderFactionColorButtons(activeColor);
+      const picker = document.getElementById('objCustomColorPicker');
+      const hexInput = document.getElementById('objCustomColorHex');
+      if (activeColor && /^#[0-9A-Fa-f]{6}$/.test(activeColor)) {
+        picker.value = activeColor;
+        hexInput.value = activeColor.toUpperCase();
+      } else {
+        hexInput.value = activeColor || '';
+      }
+    }
+
+    function renderFactionColorButtons(activeColor) {
+      const palette = document.getElementById('factionColorPalette');
+      palette.innerHTML = '';
+      FACTION_COLORS.forEach(fc => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.title = fc.name;
+        const isSelected = (activeColor || '').toLowerCase() === (fc.value || '').toLowerCase();
+        btn.className = `w-6 h-6 rounded-full border transition flex items-center justify-center ${
+          isSelected ? 'border-white scale-110 ring-2 ring-cyan-400/50' : 'border-slate-600 opacity-85 hover:opacity-100'
+        }`;
+        btn.style.backgroundColor = fc.value || '#1e293b';
+        if (!fc.value) {
+          btn.innerHTML = '<span class="text-[10px] text-slate-400">×</span>';
+        }
+        btn.addEventListener('click', () => {
+          const obj = state.objects.find(o => o.id === state.selectedId);
+          if (obj) {
+            obj.factionColor = fc.value;
+            syncCustomColorUI(fc.value);
+            saveToLocalStorage();
+            render();
+          }
+        });
+        palette.appendChild(btn);
+      });
+    }
+
+    document.getElementById('objCustomColorPicker').addEventListener('input', (e) => {
+      const obj = state.objects.find(o => o.id === state.selectedId);
+      if (obj) {
+        obj.factionColor = e.target.value;
+        syncCustomColorUI(e.target.value);
+        saveToLocalStorage();
+        render();
+      }
+    });
+
+    document.getElementById('objCustomColorHex').addEventListener('input', (e) => {
+      const val = e.target.value.trim();
+      if (/^#[0-9A-Fa-f]{6}$/.test(val)) {
+        const obj = state.objects.find(o => o.id === state.selectedId);
+        if (obj) {
+          obj.factionColor = val;
+          syncCustomColorUI(val);
+          saveToLocalStorage();
+          render();
+        }
+      }
+    });
+
+    // 拠点フォーム入力反映
+    document.getElementById('objNameInput').addEventListener('input', (e) => {
+      const obj = state.objects.find(o => o.id === state.selectedId);
+      if (obj) { obj.name = e.target.value; saveToLocalStorage(); render(); }
+    });
+    document.getElementById('objTypeSelect').addEventListener('change', (e) => {
+      const obj = state.objects.find(o => o.id === state.selectedId);
+      if (obj) { obj.type = e.target.value; saveToLocalStorage(); render(); }
+    });
+    document.getElementById('objFactionInput').addEventListener('input', (e) => {
+      const obj = state.objects.find(o => o.id === state.selectedId);
+      if (obj) { obj.faction = e.target.value; saveToLocalStorage(); render(); }
+    });
+    document.getElementById('objNotesInput').addEventListener('input', (e) => {
+      const obj = state.objects.find(o => o.id === state.selectedId);
+      if (obj) { obj.notes = e.target.value; saveToLocalStorage(); }
+    });
+
+    // ルートフォーム入力反映
+    document.getElementById('routeNameInput').addEventListener('input', (e) => {
+      const rt = state.routes.find(r => r.id === state.selectedId);
+      if (rt) { rt.name = e.target.value; saveToLocalStorage(); render(); }
+    });
+    document.getElementById('routeTypeSelect').addEventListener('change', (e) => {
+      const rt = state.routes.find(r => r.id === state.selectedId);
+      if (rt) { rt.type = e.target.value; saveToLocalStorage(); render(); }
+    });
+    document.getElementById('routeDistInput').addEventListener('input', (e) => {
+      const rt = state.routes.find(r => r.id === state.selectedId);
+      if (rt) { rt.distance = e.target.value; saveToLocalStorage(); render(); }
+    });
+    document.getElementById('routeNotesInput').addEventListener('input', (e) => {
+      const rt = state.routes.find(r => r.id === state.selectedId);
+      if (rt) { rt.notes = e.target.value; saveToLocalStorage(); }
+    });
+    document.getElementById('routeCustomColorPicker').addEventListener('input', (e) => {
+      const rt = state.routes.find(r => r.id === state.selectedId);
+      if (rt) { rt.customColor = e.target.value; saveToLocalStorage(); render(); }
+    });
+    document.getElementById('resetRouteColorBtn').addEventListener('click', () => {
+      const rt = state.routes.find(r => r.id === state.selectedId);
+      if (rt) {
+        delete rt.customColor;
+        document.getElementById('routeCustomColorPicker').value = getRouteMeta(rt.type).color;
+        saveToLocalStorage();
+        render();
+      }
+    });
+
+    document.getElementById('recalcDistBtn').addEventListener('click', () => {
+      const rt = state.routes.find(r => r.id === state.selectedId);
+      if (!rt) return;
+      const a = state.objects.find(o => o.id === rt.fromId);
+      const b = state.objects.find(o => o.id === rt.toId);
+      rt.distance = calculateRouteDistanceText(a, b);
+      document.getElementById('routeDistInput').value = rt.distance;
+      saveToLocalStorage();
+      render();
+      showToast('座標から距離を再計算しました');
+    });
+
+    // グループフォーム入力反映
+    document.getElementById('groupNameInput').addEventListener('input', (e) => {
+      const grp = state.groups.find(g => g.id === state.selectedId);
+      if (grp) { grp.name = e.target.value; saveToLocalStorage(); render(); }
+    });
+    document.getElementById('groupBorderStyleSelect').addEventListener('change', (e) => {
+      const grp = state.groups.find(g => g.id === state.selectedId);
+      if (grp) { grp.borderStyle = e.target.value; saveToLocalStorage(); render(); }
+    });
+    document.getElementById('groupColorPicker').addEventListener('input', (e) => {
+      const grp = state.groups.find(g => g.id === state.selectedId);
+      if (grp) {
+        grp.color = e.target.value;
+        document.getElementById('groupColorHex').value = e.target.value.toUpperCase();
+        saveToLocalStorage();
+        render();
+      }
+    });
+    document.getElementById('groupColorHex').addEventListener('input', (e) => {
+      const val = e.target.value.trim();
+      if (/^#[0-9A-Fa-f]{6}$/.test(val)) {
+        const grp = state.groups.find(g => g.id === state.selectedId);
+        if (grp) {
+          grp.color = val;
+          document.getElementById('groupColorPicker').value = val;
+          saveToLocalStorage();
+          render();
+        }
+      }
+    });
+    document.getElementById('groupOpacityInput').addEventListener('input', (e) => {
+      const grp = state.groups.find(g => g.id === state.selectedId);
+      if (grp) {
+        const pct = parseInt(e.target.value, 10);
+        grp.opacity = pct / 100;
+        document.getElementById('groupOpacityText').textContent = `${pct}%`;
+        saveToLocalStorage();
+        render();
+      }
+    });
+    document.getElementById('groupNotesInput').addEventListener('input', (e) => {
+      const grp = state.groups.find(g => g.id === state.selectedId);
+      if (grp) { grp.notes = e.target.value; saveToLocalStorage(); }
+    });
+
+    function deleteObjectById(id) {
+      const target = state.objects.find(o => o.id === id);
+      if (!target) return;
+      state.objects = state.objects.filter(o => o.id !== id);
+      state.routes = state.routes.filter(r => r.fromId !== id && r.toId !== id);
+      state.groups.forEach(g => {
+        if (g.nodeIds) g.nodeIds = g.nodeIds.filter(nid => nid !== id);
+      });
+      if (state.selectedId === id) clearSelection();
+      updateObjectCountBadge();
+      saveToLocalStorage();
+      render();
+      showToast(`「${target.name}」を削除しました`);
+    }
+
+    function deleteRouteById(id) {
+      state.routes = state.routes.filter(r => r.id !== id);
+      if (state.selectedId === id) clearSelection();
+      saveToLocalStorage();
+      render();
+      showToast('ルートを削除しました');
+    }
+
+    function deleteGroupById(id) {
+      const target = state.groups.find(g => g.id === id);
+      state.groups = state.groups.filter(g => g.id !== id);
+      if (state.selectedId === id) clearSelection();
+      saveToLocalStorage();
+      render();
+      showToast(`グループ「${target ? target.name : ''}」を削除しました`);
+    }
+
+    deleteSelectedBtn.addEventListener('click', () => {
+      if (state.selectedType === 'object') deleteObjectById(state.selectedId);
+      else if (state.selectedType === 'route') deleteRouteById(state.selectedId);
+      else if (state.selectedType === 'group') deleteGroupById(state.selectedId);
+    });
+
+    document.getElementById('mobileOpenInspectorBtn').addEventListener('click', openMobileInspector);
+    document.getElementById('mobileCloseInspectorBtn').addEventListener('click', closeMobileInspector);
+
+    // ==========================================
+    // 9. ツールバー・マップモード切替・複数タイル＆グループUI
+    // ==========================================
+    function setTool(toolName) {
+      state.tool = toolName;
+      state.pendingRouteFromId = null;
+      state.selectedTiles = [];
+      state.draftGroupNodeIds = [];
+      state.draftGroupPoints = [];
+
+      document.querySelectorAll('.tool-btn').forEach(btn => {
+        const active = btn.dataset.tool === toolName;
+        btn.className = `tool-btn group relative flex items-center justify-center md:justify-start gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition min-w-[40px] min-h-[40px] ${
+          active
+            ? 'bg-cyan-500 text-space-950 font-bold shadow-md shadow-cyan-500/30'
+            : 'text-slate-300 hover:bg-space-800 hover:text-cyan-200'
+        }`;
+      });
+
+      document.getElementById('addSubPalette').classList.toggle('hidden', toolName !== 'add');
+      document.getElementById('routeSubPalette').classList.toggle('hidden', toolName !== 'route');
+      document.getElementById('groupSubPalette').classList.toggle('hidden', toolName !== 'group');
+
+      updateMultiTileUI();
+      updateRouteHint();
+      updateGroupDraftUI();
+      render();
+    }
+
+    // 4. 複数タイル配置UI制御
+    function setAddPlacementMode(mode) {
+      if (mode === 'multi' && state.gridType === 'none') {
+        showToast('複数タイル指定は「ヘクス」または「スクエア」グリッド時に利用できます');
+        return;
+      }
+      state.addPlacementMode = mode;
+      state.selectedTiles = [];
+      updateMultiTileUI();
+      render();
+    }
+
+    function updateMultiTileUI() {
+      const singleBtn = document.getElementById('placeSingleModeBtn');
+      const multiBtn = document.getElementById('placeMultiTileModeBtn');
+      const box = document.getElementById('multiTileControlBox');
+
+      singleBtn.className = `px-2 py-1 rounded text-[11px] font-medium transition ${
+        state.addPlacementMode === 'single' ? 'bg-cyan-500/30 text-cyan-200 border border-cyan-400/50' : 'text-slate-400'
+      }`;
+      multiBtn.className = `px-2 py-1 rounded text-[11px] font-medium transition ${
+        state.addPlacementMode === 'multi' ? 'bg-amber-500/30 text-amber-200 border border-amber-400/50' : 'text-slate-400'
+      }`;
+
+      box.classList.toggle('hidden', state.addPlacementMode !== 'multi');
+      document.getElementById('selectedTileCountText').textContent = state.selectedTiles.length;
+      document.getElementById('confirmMultiTileBtn').disabled = state.selectedTiles.length === 0;
+    }
+
+    document.getElementById('placeSingleModeBtn').addEventListener('click', () => setAddPlacementMode('single'));
+    document.getElementById('placeMultiTileModeBtn').addEventListener('click', () => setAddPlacementMode('multi'));
+    document.getElementById('clearMultiTileBtn').addEventListener('click', () => {
+      state.selectedTiles = [];
+      updateMultiTileUI();
+      render();
+    });
+
+    document.getElementById('confirmMultiTileBtn').addEventListener('click', () => {
+      if (state.selectedTiles.length === 0) return;
+      const meta = getObjectMeta(state.spawnType);
+      const firstTile = state.selectedTiles[0];
+      const newObj = {
+        id: 'obj_' + Date.now(),
+        name: `${meta.defaultName}（広域）`,
+        type: state.spawnType,
+        col: firstTile.col,
+        row: firstTile.row,
+        tiles: state.selectedTiles.slice(),
+        faction: '',
+        factionColor: '',
+        notes: `${state.selectedTiles.length}タイルにまたがる広域エリア・大型構造物。`
+      };
+      setObjectCoordsFromGrid(newObj, state.gridType);
+      state.objects.push(newObj);
+      state.selectedTiles = [];
+      updateMultiTileUI();
+      updateObjectCountBadge();
+      selectEntity('object', newObj.id, true);
+      saveToLocalStorage();
+      showToast(`「${newObj.name}」を${newObj.tiles.length}タイルに配置しました`);
+    });
+
+    // 2. グループ囲みUI制御
+    function setGroupCreateMethod(method) {
+      state.groupCreateMethod = method;
+      state.draftGroupNodeIds = [];
+      state.draftGroupPoints = [];
+      updateGroupDraftUI();
+      render();
+    }
+
+    function updateGroupDraftUI() {
+      const nodesBtn = document.getElementById('groupByNodesBtn');
+      const ptsBtn = document.getElementById('groupByPointsBtn');
+      const guide = document.getElementById('groupGuideText');
+      const label = document.getElementById('groupDraftCountLabel');
+      const val = document.getElementById('groupDraftCountValue');
+      const confirmBtn = document.getElementById('createGroupConfirmBtn');
+
+      nodesBtn.className = `px-2 py-1 rounded text-[11px] font-medium transition ${
+        state.groupCreateMethod === 'nodes' ? 'bg-cyan-500/30 text-cyan-200 border border-cyan-400/50' : 'text-slate-400'
+      }`;
+      ptsBtn.className = `px-2 py-1 rounded text-[11px] font-medium transition ${
+        state.groupCreateMethod === 'points' ? 'bg-cyan-500/30 text-cyan-200 border border-cyan-400/50' : 'text-slate-400'
+      }`;
+
+      if (state.groupCreateMethod === 'nodes') {
+        guide.textContent = '囲みたい拠点・天体をタップして選択し、「グループを作成」を押してください（1件以上）。';
+        label.textContent = '選択中の拠点:';
+        val.textContent = `${state.draftGroupNodeIds.length} 件`;
+        confirmBtn.disabled = state.draftGroupNodeIds.length < 1;
+      } else {
+        guide.textContent = 'マップ上をタップして多角形の頂点を3点以上指定し、「グループを作成」を押してください。';
+        label.textContent = '指定した頂点:';
+        val.textContent = `${state.draftGroupPoints.length} 点`;
+        confirmBtn.disabled = state.draftGroupPoints.length < 3;
+      }
+    }
+
+    document.getElementById('groupByNodesBtn').addEventListener('click', () => setGroupCreateMethod('nodes'));
+    document.getElementById('groupByPointsBtn').addEventListener('click', () => setGroupCreateMethod('points'));
+    document.getElementById('clearGroupDraftBtn').addEventListener('click', () => {
+      state.draftGroupNodeIds = [];
+      state.draftGroupPoints = [];
+      updateGroupDraftUI();
+      render();
+    });
+
+    document.getElementById('createGroupConfirmBtn').addEventListener('click', () => {
+      const newGroup = {
+        id: 'grp_' + Date.now(),
+        name: `新規グループ #${state.groups.length + 1}`,
+        color: '#38bdf8',
+        borderStyle: 'dashed',
+        opacity: 0.15,
+        notes: ''
+      };
+      if (state.groupCreateMethod === 'nodes') {
+        if (state.draftGroupNodeIds.length < 1) return;
+        newGroup.nodeIds = state.draftGroupNodeIds.slice();
+      } else {
+        if (state.draftGroupPoints.length < 3) return;
+        newGroup.points = state.draftGroupPoints.slice();
+      }
+
+      state.groups.push(newGroup);
+      state.draftGroupNodeIds = [];
+      state.draftGroupPoints = [];
+      updateGroupDraftUI();
+      selectEntity('group', newGroup.id, true);
+      saveToLocalStorage();
+      showToast('新しいグループを作成しました');
+    });
+
+    function updateRouteHint(fromName = null) {
+      const hint = document.getElementById('routeStatusHint');
+      if (!fromName) {
+        hint.textContent = '始点となる拠点をタップ/クリックしてください';
+      } else {
+        hint.textContent = `始点「${fromName}」選択中 → 接続先の拠点を選択`;
+      }
+    }
+
+    function setGridType(type) {
+      state.gridType = type;
+      document.querySelectorAll('.grid-type-btn').forEach(btn => {
+        const active = btn.dataset.grid === type;
+        btn.className = `grid-type-btn px-2 sm:px-2.5 py-1.5 rounded-md text-xs font-medium transition min-h-[34px] whitespace-nowrap ${
+          active ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/50' : 'text-slate-400 hover:text-slate-200'
+        }`;
+      });
+
+      const snapBtn = document.getElementById('snapToggleBtn');
+      if (type === 'none') {
+        snapBtn.classList.add('opacity-40');
+        if (state.addPlacementMode === 'multi') {
+          state.addPlacementMode = 'single';
+          updateMultiTileUI();
+        }
+      } else {
+        snapBtn.classList.remove('opacity-40');
+      }
+
+      if (state.selectedType === 'object') {
+        const obj = state.objects.find(o => o.id === state.selectedId);
+        if (obj) updateInspectorCoordOnly(obj);
+      }
+      saveToLocalStorage();
+      render();
+    }
+
+    function updateSnapButtonUI() {
+      const btn = document.getElementById('snapToggleBtn');
+      const label = document.getElementById('snapStateLabel');
+      label.textContent = state.snapToGrid ? 'ON' : 'OFF';
+      btn.className = `px-2 py-1.5 rounded-lg text-xs font-medium border transition min-h-[34px] flex items-center gap-1 whitespace-nowrap ${
+        state.snapToGrid
+          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+          : 'bg-space-900 text-slate-400 border-slate-700'
+      }`;
+    }
+
+    // 5. マップモード切替処理（SF / 世界 / 国 / 街）
+    function applyMapModeUI(modeKey, switchTemplate = false) {
+      state.mapMode = modeKey;
+      const cfg = getCurrentModeConfig();
+      document.getElementById('mapModeSelect').value = modeKey;
+      document.getElementById('holoScanlineOverlay').classList.toggle('hidden', !cfg.showScanlines);
+
+      state.spawnType = cfg.defaultSpawnType;
+      state.routeSpawnType = cfg.defaultRouteType;
+
+      rebuildModePalettes();
+      updateMultiTileUI();
+      updateGroupDraftUI();
+
+      if (switchTemplate) {
+        const sample = createSampleDataForMode(modeKey);
+        state.title = sample.title;
+        state.objects = sample.objects;
+        state.routes = sample.routes;
+        state.groups = sample.groups;
+        document.getElementById('mapTitleInput').value = state.title;
+        setGridType(sample.gridType);
+        clearSelection();
+        updateObjectCountBadge();
+        fitViewToContent();
+      } else {
+        render();
+      }
+      saveToLocalStorage();
+    }
+
+    document.getElementById('mapModeSelect').addEventListener('change', (e) => {
+      const nextMode = e.target.value;
+      const cfg = MAP_MODES[nextMode];
+      if (state.objects.length > 0) {
+        showConfirm(
+          `「${cfg.label}」モードへ切り替えます。現在のマップを保持したままテーマ・アイコンのみ変更しますか？（サンプルへ入れ替える場合は「出力・管理」からも読込できます）`,
+          () => {
+            applyMapModeUI(nextMode, false);
+            showToast(`「${cfg.label}」モードへ切り替えました`);
+          },
+          () => {
+            // キャンセル時もUI上のセレクトを元に戻す
+            document.getElementById('mapModeSelect').value = state.mapMode;
+          }
+        );
+      } else {
+        applyMapModeUI(nextMode, false);
+        showToast(`「${cfg.label}」モードへ切り替えました`);
+      }
+    });
+
+    function rebuildModePalettes() {
+      const cfg = getCurrentModeConfig();
+
+      // 配置種別グリッド
+      const spawnGrid = document.getElementById('spawnTypeGrid');
+      spawnGrid.innerHTML = '';
+      Object.entries(cfg.objectTypes).forEach(([key, meta]) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.stype = key;
+        btn.className = 'stype-btn px-2 py-1.5 rounded-xl text-xs border text-left flex items-center gap-1.5 transition min-h-[36px]';
+        btn.innerHTML = `<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${meta.color}"></span><span class="truncate">${meta.label}</span>`;
+        btn.addEventListener('click', () => {
+          state.spawnType = key;
+          updateSpawnPaletteUI();
+        });
+        spawnGrid.appendChild(btn);
+      });
+      updateSpawnPaletteUI();
+
+      // ルート種別ボタン
+      const routeGrid = document.getElementById('routeTypeGrid');
+      routeGrid.innerHTML = '';
+      Object.entries(cfg.routeTypes).forEach(([key, meta]) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.rtype = key;
+        btn.textContent = meta.label;
+        btn.className = 'rtype-btn px-2.5 py-1.5 rounded-lg text-xs border transition min-h-[36px]';
+        btn.addEventListener('click', () => {
+          state.routeSpawnType = key;
+          updateRoutePaletteUI();
+        });
+        routeGrid.appendChild(btn);
+      });
+      updateRoutePaletteUI();
+    }
+
+    function updateSpawnPaletteUI() {
+      document.querySelectorAll('.stype-btn').forEach(btn => {
+        const active = btn.dataset.stype === state.spawnType;
+        btn.className = `stype-btn px-2 py-1.5 rounded-xl text-xs border text-left flex items-center gap-1.5 transition min-h-[36px] ${
+          active ? 'bg-cyan-500/25 border-cyan-400 text-white font-medium' : 'bg-space-950/70 border-slate-800 text-slate-300 hover:border-slate-600'
+        }`;
+      });
+    }
+
+    function updateRoutePaletteUI() {
+      document.querySelectorAll('.rtype-btn').forEach(btn => {
+        const active = btn.dataset.rtype === state.routeSpawnType;
+        btn.className = `rtype-btn px-2.5 py-1.5 rounded-lg text-xs border transition min-h-[36px] ${
+          active ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200 font-medium' : 'bg-space-950/70 border-slate-800 text-slate-400'
+        }`;
+      });
+    }
+
+    document.querySelectorAll('.tool-btn').forEach(btn => {
+      btn.addEventListener('click', () => setTool(btn.dataset.tool));
+    });
+    document.querySelectorAll('.grid-type-btn').forEach(btn => {
+      btn.addEventListener('click', () => setGridType(btn.dataset.grid));
+    });
+    document.getElementById('snapToggleBtn').addEventListener('click', () => {
+      state.snapToGrid = !state.snapToGrid;
+      updateSnapButtonUI();
+      saveToLocalStorage();
+    });
+
+    document.getElementById('zoomInBtn').addEventListener('click', () => {
+      const rect = canvas.getBoundingClientRect();
+      applyZoomAtScreenPoint(state.camera.zoom * 1.2, rect.left + rect.width / 2, rect.top + rect.height / 2);
+    });
+    document.getElementById('zoomOutBtn').addEventListener('click', () => {
+      const rect = canvas.getBoundingClientRect();
+      applyZoomAtScreenPoint(state.camera.zoom * 0.82, rect.left + rect.width / 2, rect.top + rect.height / 2);
+    });
+    document.getElementById('fitViewBtn').addEventListener('click', fitViewToContent);
+
+    function fitViewToContent() {
+      const rect = canvas.getBoundingClientRect();
+      if (state.objects.length === 0) {
+        state.camera = { x: 40, y: 40, zoom: 1 };
+      } else {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        state.objects.forEach(o => {
+          minX = Math.min(minX, o.x);
+          minY = Math.min(minY, o.y);
+          maxX = Math.max(maxX, o.x);
+          maxY = Math.max(maxY, o.y);
+        });
+        const pad = 115;
+        const contentW = Math.max(200, (maxX - minX) + pad * 2);
+        const contentH = Math.max(200, (maxY - minY) + pad * 2);
+        const zoom = Math.max(0.45, Math.min(1.4, Math.min(rect.width / contentW, rect.height / contentH)));
+        state.camera.zoom = zoom;
+        state.camera.x = (rect.width - (maxX + minX) * zoom) / 2;
+        state.camera.y = (rect.height - (maxY + minY) * zoom) / 2;
+      }
+      document.getElementById('zoomLevelText').textContent = `${Math.round(state.camera.zoom * 100)}%`;
+      render();
+    }
+
+    function updateCursorCoordDisplay(wPos) {
+      const el = document.getElementById('cursorCoordDisplay');
+      if (state.gridType === 'none') {
+        el.textContent = `${Math.round(wPos.x)},${Math.round(wPos.y)}`;
+      } else {
+        const cell = worldToGridCell(wPos.x, wPos.y);
+        el.textContent = formatSectorCode(cell.col, cell.row);
+      }
+    }
+
+    function updateObjectCountBadge() {
+      document.getElementById('objectCountBadge').textContent = state.objects.length + state.groups.length;
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      if (e.key === 'v' || e.key === 'V') setTool('select');
+      if (e.key === 'a' || e.key === 'A') setTool('add');
+      if (e.key === 'r' || e.key === 'R') setTool('route');
+      if (e.key === 'g' || e.key === 'G') setTool('group');
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (state.selectedType === 'object') deleteObjectById(state.selectedId);
+        else if (state.selectedType === 'route') deleteRouteById(state.selectedId);
+        else if (state.selectedType === 'group') deleteGroupById(state.selectedId);
+      }
+    });
+
+    // ==========================================
+    // 10. モーダル・データ管理・PNG/JSON出力
+    // ==========================================
+    document.querySelectorAll('.close-modal-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.getElementById('gridSettingsModal').classList.add('hidden');
+        document.getElementById('listModal').classList.add('hidden');
+        document.getElementById('dataModal').classList.add('hidden');
+      });
+    });
+
+    document.getElementById('gridSettingsBtn').addEventListener('click', () => {
+      document.getElementById('gridColsInput').value = state.gridCols;
+      document.getElementById('gridRowsInput').value = state.gridRows;
+      document.getElementById('showCoordsCheckbox').checked = state.showCoords;
+      document.getElementById('showDistanceCheckbox').checked = state.showDistance;
+      document.getElementById('gridSettingsModal').classList.remove('hidden');
+    });
+
+    document.getElementById('applyGridSettingsBtn').addEventListener('click', () => {
+      state.gridCols = Math.max(4, Math.min(40, parseInt(document.getElementById('gridColsInput').value) || 14));
+      state.gridRows = Math.max(4, Math.min(40, parseInt(document.getElementById('gridRowsInput').value) || 10));
+      state.showCoords = document.getElementById('showCoordsCheckbox').checked;
+      state.showDistance = document.getElementById('showDistanceCheckbox').checked;
+      document.getElementById('gridSettingsModal').classList.add('hidden');
+      saveToLocalStorage();
+      render();
+      showToast('グリッド設定を更新しました');
+    });
+
+    // 一覧モーダル（グループ＆拠点の両方を検索・ジャンプ可能）
+    document.getElementById('listDrawerBtn').addEventListener('click', () => {
+      document.getElementById('searchDatabaseInput').value = '';
+      renderDatabaseList('');
+      document.getElementById('listModal').classList.remove('hidden');
+    });
+
+    document.getElementById('searchDatabaseInput').addEventListener('input', (e) => {
+      renderDatabaseList(e.target.value.trim().toLowerCase());
+    });
+
+    function renderDatabaseList(query) {
+      const containerEl = document.getElementById('databaseListContainer');
+      containerEl.innerHTML = '';
+
+      const filteredGroups = state.groups.filter(g =>
+        !query || g.name.toLowerCase().includes(query) || (g.notes && g.notes.toLowerCase().includes(query))
+      );
+
+      const filteredObjs = state.objects.filter(o =>
+        !query ||
+        o.name.toLowerCase().includes(query) ||
+        (o.faction && o.faction.toLowerCase().includes(query)) ||
+        (o.notes && o.notes.toLowerCase().includes(query))
+      );
+
+      if (filteredGroups.length === 0 && filteredObjs.length === 0) {
+        containerEl.innerHTML = '<div class="text-center text-xs text-slate-500 py-6">該当するデータがありません</div>';
+        return;
+      }
+
+      if (filteredGroups.length > 0) {
+        const gHeader = document.createElement('div');
+        gHeader.className = 'text-[10px] font-mono text-cyan-400/80 px-1 pt-1';
+        gHeader.textContent = `GROUPS / グループ・勢力圏 (${filteredGroups.length})`;
+        containerEl.appendChild(gHeader);
+
+        filteredGroups.forEach(grp => {
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = 'w-full p-2.5 rounded-xl bg-space-950/90 hover:bg-space-800 border border-slate-800 hover:border-cyan-500/40 text-left flex items-center justify-between gap-2 transition';
+          card.innerHTML = `
+            <div class="min-w-0 flex items-center gap-2">
+              <span class="w-3 h-3 rounded border shrink-0" style="border-color:${grp.color}; background:${hexToRgba(grp.color, 0.3)}"></span>
+              <span class="text-xs font-bold text-slate-100 truncate">${escapeHtml(grp.name)}</span>
+            </div>
+            <span class="font-mono text-[10px] text-slate-400 bg-space-900 px-2 py-0.5 rounded shrink-0">GROUP</span>
+          `;
+          card.addEventListener('click', () => {
+            document.getElementById('listModal').classList.add('hidden');
+            const poly = computeGroupPolygon(grp);
+            if (poly.length > 0) {
+              const cx = poly.reduce((s, p) => s + p.x, 0) / poly.length;
+              const cy = poly.reduce((s, p) => s + p.y, 0) / poly.length;
+              const rect = canvas.getBoundingClientRect();
+              state.camera.x = rect.width / 2 - cx * state.camera.zoom;
+              state.camera.y = rect.height / 2 - cy * state.camera.zoom;
+            }
+            selectEntity('group', grp.id, true);
+          });
+          containerEl.appendChild(card);
+        });
+      }
+
+      if (filteredObjs.length > 0) {
+        const oHeader = document.createElement('div');
+        oHeader.className = 'text-[10px] font-mono text-cyan-400/80 px-1 pt-2';
+        oHeader.textContent = `NODES / 天体・拠点 (${filteredObjs.length})`;
+        containerEl.appendChild(oHeader);
+
+        filteredObjs.forEach(obj => {
+          const meta = getObjectMeta(obj.type);
+          const cell = worldToGridCell(obj.x, obj.y);
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = 'w-full p-2.5 rounded-xl bg-space-950/90 hover:bg-space-800 border border-slate-800 hover:border-cyan-500/40 text-left flex items-center justify-between gap-2 transition';
+          card.innerHTML = `
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${obj.factionColor || meta.color}"></span>
+                <span class="text-xs font-bold text-slate-100 truncate">${escapeHtml(obj.name)}</span>
+              </div>
+              <div class="text-[11px] text-slate-400 truncate mt-0.5 pl-4">
+                ${obj.faction ? escapeHtml(obj.faction) : meta.label}
+              </div>
+            </div>
+            <span class="font-mono text-[11px] text-cyan-400 bg-cyan-950/60 px-2 py-0.5 rounded shrink-0">
+              ${formatSectorCode(cell.col, cell.row)}
+            </span>
+          `;
+          card.addEventListener('click', () => {
+            document.getElementById('listModal').classList.add('hidden');
+            const rect = canvas.getBoundingClientRect();
+            state.camera.x = rect.width / 2 - obj.x * state.camera.zoom;
+            state.camera.y = rect.height / 2 - obj.y * state.camera.zoom;
+            selectEntity('object', obj.id, true);
+          });
+          containerEl.appendChild(card);
+        });
+      }
+    }
+
+    document.getElementById('dataMenuBtn').addEventListener('click', () => {
+      document.getElementById('dataModal').classList.remove('hidden');
+    });
+
+    // PNG画像書き出し
+    document.getElementById('exportPngBtn').addEventListener('click', () => {
+      const exportW = 1600;
+      const exportH = 1100;
+      const prevCam = { ...state.camera };
+      const prevSel = state.selectedId;
+      state.selectedId = null;
+
+      if (state.objects.length > 0) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        state.objects.forEach(o => {
+          minX = Math.min(minX, o.x); minY = Math.min(minY, o.y);
+          maxX = Math.max(maxX, o.x); maxY = Math.max(maxY, o.y);
+        });
+        const pad = 150;
+        const z = Math.min(1.5, Math.min(exportW / ((maxX - minX) + pad * 2), exportH / ((maxY - minY) + pad * 2)));
+        state.camera = {
+          zoom: z,
+          x: (exportW - (maxX + minX) * z) / 2,
+          y: (exportH - (maxY + minY) * z) / 2
+        };
+      }
+
+      const prevW = canvas.width;
+      const prevH = canvas.height;
+      canvas.width = exportW;
+      canvas.height = exportH;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      render(true);
+
+      const modeCfg = getCurrentModeConfig();
+      ctx.fillStyle = 'rgba(5, 8, 17, 0.86)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(24, 24, 440, 56, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#e0f2fe';
+      ctx.font = 'bold 18px "Inter", "Noto Sans JP", sans-serif';
+      ctx.fillText(state.title || 'WORLD MAP', 40, 50);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '11px "JetBrains Mono", monospace';
+      ctx.fillText(`${modeCfg.codeName} // GRID: ${state.gridType.toUpperCase()}`, 40, 68);
+
+      const dataUrl = canvas.toDataURL('image/png');
+
+      canvas.width = prevW;
+      canvas.height = prevH;
+      state.camera = prevCam;
+      state.selectedId = prevSel;
+      resizeCanvas();
+
+      const link = document.createElement('a');
+      link.download = `${(state.title || 'creative-map').replace(/\s+/g, '_')}.png`;
+      link.href = dataUrl;
+      link.click();
+
+      document.getElementById('dataModal').classList.add('hidden');
+      showToast('PNG画像を書き出しました');
+    });
+
+    // JSON保存
+    document.getElementById('exportJsonBtn').addEventListener('click', () => {
+      const payload = serializeProjectData();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(state.title || 'creative-map').replace(/\s+/g, '_')}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      document.getElementById('dataModal').classList.add('hidden');
+      showToast('JSONデータを保存しました');
+    });
+
+    // JSON読み込み
+    document.getElementById('importJsonInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          applyProjectData(data);
+          saveToLocalStorage();
+          fitViewToContent();
+          document.getElementById('dataModal').classList.add('hidden');
+          showToast('JSONデータを読み込みました');
+        } catch (err) {
+          showToast('JSONファイルの形式が正しくありません');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    document.getElementById('loadSampleBtn').addEventListener('click', () => {
+      const cfg = getCurrentModeConfig();
+      showConfirm(`現在の編集内容を上書きして、「${cfg.label}」のサンプルデータを読み込みますか？`, () => {
+        applyMapModeUI(state.mapMode, true);
+        document.getElementById('dataModal').classList.add('hidden');
+        showToast(`「${cfg.label}」サンプルを読み込みました`);
+      });
+    });
+
+    document.getElementById('clearMapBtn').addEventListener('click', () => {
+      showConfirm('現在の拠点・ルート・グループをすべて消去し、白紙のマップを作成しますか？', () => {
+        state.title = '新規マップ';
+        state.objects = [];
+        state.routes = [];
+        state.groups = [];
+        document.getElementById('mapTitleInput').value = state.title;
+        clearSelection();
+        updateObjectCountBadge();
+        saveToLocalStorage();
+        fitViewToContent();
+        document.getElementById('dataModal').classList.add('hidden');
+        showToast('白紙のマップを作成しました');
+      });
+    });
+
+    document.getElementById('mapTitleInput').addEventListener('input', (e) => {
+      state.title = e.target.value;
+      saveToLocalStorage();
+    });
+
+    // ==========================================
+    // 11. LocalStorage 自動保存・復元
+    // ==========================================
+    function serializeProjectData() {
+      return {
+        version: 2,
+        mapMode: state.mapMode,
+        title: state.title,
+        gridType: state.gridType,
+        snapToGrid: state.snapToGrid,
+        gridCols: state.gridCols,
+        gridRows: state.gridRows,
+        showCoords: state.showCoords,
+        showDistance: state.showDistance,
+        objects: state.objects,
+        routes: state.routes,
+        groups: state.groups
+      };
+    }
+
+    function applyProjectData(data) {
+      state.mapMode = data.mapMode || 'sf';
+      state.title = data.title || '無題のマップ';
+      state.gridType = data.gridType || 'hex';
+      state.snapToGrid = data.snapToGrid !== undefined ? data.snapToGrid : true;
+      state.gridCols = data.gridCols || 14;
+      state.gridRows = data.gridRows || 10;
+      state.showCoords = data.showCoords !== undefined ? data.showCoords : true;
+      state.showDistance = data.showDistance !== undefined ? data.showDistance : true;
+      state.objects = Array.isArray(data.objects) ? data.objects : [];
+      state.routes = Array.isArray(data.routes) ? data.routes : [];
+      state.groups = Array.isArray(data.groups) ? data.groups : [];
+
+      document.getElementById('mapTitleInput').value = state.title;
+      applyMapModeUI(state.mapMode, false);
+      setGridType(state.gridType);
+      updateSnapButtonUI();
+      updateObjectCountBadge();
+      clearSelection();
+    }
+
+    function saveToLocalStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(serializeProjectData()));
+      } catch (e) {}
+    }
+
+    function loadFromLocalStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          applyProjectData(JSON.parse(raw));
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    // ==========================================
+    // 12. トースト通知＆カスタム確認ダイアログ
+    // ==========================================
+    function showToast(message) {
+      const containerEl = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      toast.className = 'bg-space-800/95 border border-cyan-400/50 text-cyan-100 text-xs px-3.5 py-2.5 rounded-xl shadow-xl backdrop-blur-md transition-opacity duration-300';
+      toast.textContent = message;
+      containerEl.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 300);
+      }, 2400);
+    }
+
+    function showConfirm(message, onOk, onCancel = null) {
+      const dialog = document.getElementById('confirmDialog');
+      document.getElementById('confirmMessage').textContent = message;
+      dialog.classList.remove('hidden');
+
+      const okBtn = document.getElementById('confirmOkBtn');
+      const cancelBtn = document.getElementById('confirmCancelBtn');
+
+      const cleanup = () => {
+        dialog.classList.add('hidden');
+        okBtn.onclick = null;
+        cancelBtn.onclick = null;
+      };
+
+      okBtn.onclick = () => { cleanup(); onOk(); };
+      cancelBtn.onclick = () => { cleanup(); if (onCancel) onCancel(); };
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // ==========================================
+    // 13. 起動シーケンス
+    // ==========================================
+    window.addEventListener('resize', resizeCanvas);
+
+    window.onload = function () {
+      initBackgroundStars();
+      setTool('select');
+
+      const loaded = loadFromLocalStorage();
+      if (!loaded) {
+        applyMapModeUI('sf', true);
+        updateSnapButtonUI();
+        saveToLocalStorage();
+      }
+
+      resizeCanvas();
+      fitViewToContent();
+    };
+  </script>
+</body>
+</html>
