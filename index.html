@@ -484,15 +484,57 @@
           <div>
             <label class="block text-xs font-medium text-slate-300 mb-1">グループ設定メモ</label>
             <textarea id="groupNotesInput" rows="4" placeholder="このグループ・勢力圏の特徴、所属組織、統治体制など..." 
-              class="w-full bg-space-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm text-slate-100 leading-relaxed focus:outline-none resize-y"></textarea>
+            class="w-full bg-space-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm text-slate-100 leading-relaxed focus:outline-none resize-y"></textarea>
+        </div>
+      </form>
+
+      <!-- 広告枠2: インスペクターサイドバー下部（300x250 / レスポンシブレクタングル推奨） -->
+      <div id="adSlotSidebarContainer" class="ad-slot-wrapper pt-3 border-t border-slate-800/90">
+        <div class="rounded-xl bg-space-950/90 border border-dashed border-cyan-500/35 p-2.5 text-center space-y-1.5">
+          <div class="flex items-center justify-between text-[10px] font-mono text-slate-400 px-1">
+            <span class="px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-300">AD / スポンサー</span>
+            <span>推奨: 300×250 / レスポンシブ</span>
           </div>
-        </form>
-
+          <!-- AFFILIATE_AD_SLOT_2_START -->
+          <!-- ▼ ここにアフィリエイト広告タグ（A8.net / もしも / AdSense等のレクタングルバナー）を貼り付けてください ▼ -->
+          <div id="adSlot2Content" class="min-h-[140px] sm:min-h-[200px] rounded-lg bg-gradient-to-br from-space-900 to-space-950 border border-slate-800/80 flex flex-col items-center justify-center p-3 text-slate-400">
+            <div class="text-xs font-bold text-cyan-300/80 mb-1">Affiliate Ad Slot #2</div>
+            <p class="text-[11px] leading-relaxed text-slate-400">
+              サイドバー広告枠（300×250 推奨）<br>
+              <span class="text-[10px] text-slate-500">HTML内の AFFILIATE_AD_SLOT_2 にタグを配置</span>
+            </p>
+          </div>
+          <!-- ▲ 広告タグ貼り付けエリアここまで ▲ -->
+          <!-- AFFILIATE_AD_SLOT_2_END -->
+        </div>
       </div>
-    </aside>
-  </div>
 
-  <!-- モーダル1: グリッド設定 -->
+    </div>
+  </aside>
+</div>
+
+<!-- 広告枠1: 画面下部フッターバナー（728x90 / 320x50 レスポンシブ推奨・折りたたみ可能） -->
+<footer id="adSlotFooterContainer" class="ad-slot-wrapper z-20 bg-space-900/95 border-t border-cyan-500/25 backdrop-blur-md px-2 sm:px-4 py-1.5 shrink-0 transition-all">
+  <div class="max-w-5xl mx-auto flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2 min-w-0 flex-1">
+      <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">AD</span>
+      <!-- AFFILIATE_AD_SLOT_1_START -->
+      <!-- ▼ ここに横長バナー広告タグ（PC: 728×90 / スマホ: 320×50 等）を貼り付けてください ▼ -->
+      <div id="adSlot1Body" class="flex-1 min-h-[44px] sm:min-h-[56px] rounded-lg bg-space-950/90 border border-dashed border-cyan-500/30 flex items-center justify-center px-3 py-1 text-center overflow-hidden">
+        <span class="text-[11px] sm:text-xs text-slate-400 truncate">
+          <strong class="text-cyan-300/85 font-mono">Affiliate Ad Slot #1</strong> — 下部バナー広告枠（PC 728×90 / SP 320×50 推奨）
+        </span>
+      </div>
+      <!-- ▲ 広告タグ貼り付けエリアここまで ▲ -->
+      <!-- AFFILIATE_AD_SLOT_1_END -->
+    </div>
+    <button id="toggleFooterAdCollapseBtn" type="button" class="px-2 py-1 rounded-lg bg-space-800 hover:bg-space-700 border border-slate-700 text-[11px] text-slate-300 hover:text-cyan-200 shrink-0 transition" title="広告バナーの表示高さを切り替え">
+      最小化 ▾
+    </button>
+  </div>
+</footer>
+
+<!-- モーダル1: グリッド設定 -->
   <div id="gridSettingsModal" class="hidden z-50 fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-space-900 border border-cyan-500/40 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
       <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
@@ -585,6 +627,35 @@
             <button id="clearMapBtn" class="p-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-200 text-xs font-medium transition">
               白紙から新規作成
             </button>
+          </div>
+        </div>
+
+        <!-- 広告枠プレビュー切替スイッチ（運営者・レイアウト確認用） -->
+        <div class="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-medium text-slate-200">広告スペース表示切替</div>
+            <div class="text-[10px] text-slate-400">作業時の非表示やレイアウト確認用</div>
+          </div>
+          <button id="toggleAllAdsBtn" type="button" class="px-3 py-1.5 rounded-xl bg-space-800 hover:bg-space-700 border border-cyan-500/35 text-cyan-200 text-xs font-medium transition">
+            広告枠: 表示中
+          </button>
+        </div>
+
+        <!-- 広告枠3: 出力・管理モーダル内スポンサーバナー -->
+        <div id="adSlotModalContainer" class="ad-slot-wrapper pt-2 border-t border-slate-800">
+          <div class="rounded-xl bg-space-950/90 border border-dashed border-cyan-500/35 p-2.5 text-center space-y-1">
+            <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">SPONSOR</span>
+              <span>推奨: 320×100 / テキスト広告</span>
+            </div>
+            <!-- AFFILIATE_AD_SLOT_3_START -->
+            <!-- ▼ ここにモーダル内アフィリエイト広告タグ（A8.net / もしも等）を貼り付けてください ▼ -->
+            <div id="adSlot3Content" class="min-h-[64px] rounded-lg bg-space-900/80 border border-slate-800 flex flex-col items-center justify-center p-2 text-slate-400">
+              <div class="text-[11px] font-bold text-cyan-300/80 font-mono">Affiliate Ad Slot #3</div>
+              <div class="text-[10px] text-slate-500">出力・管理モーダル内広告枠（HTML内の AFFILIATE_AD_SLOT_3）</div>
+            </div>
+            <!-- ▲ 広告タグ貼り付けエリアここまで ▲ -->
+            <!-- AFFILIATE_AD_SLOT_3_END -->
           </div>
         </div>
       </div>
@@ -3255,6 +3326,37 @@
     document.getElementById('mapTitleInput').addEventListener('input', (e) => {
       state.title = e.target.value;
       saveToLocalStorage();
+    });
+
+    // ==========================================
+    // 10.5 アフィリエイト広告スペース制御（折りたたみ・一括表示切替）
+    // ==========================================
+    let adSlotsVisible = true;
+    let footerAdCollapsed = false;
+
+    document.getElementById('toggleFooterAdCollapseBtn').addEventListener('click', () => {
+      footerAdCollapsed = !footerAdCollapsed;
+      const bodyEl = document.getElementById('adSlot1Body');
+      const btnEl = document.getElementById('toggleFooterAdCollapseBtn');
+      if (footerAdCollapsed) {
+        bodyEl.classList.add('hidden');
+        btnEl.textContent = '広告を表示 ▴';
+      } else {
+        bodyEl.classList.remove('hidden');
+        btnEl.textContent = '最小化 ▾';
+      }
+      // フッター高さ変化に合わせてCanvasサイズを再調整
+      setTimeout(resizeCanvas, 20);
+    });
+
+    document.getElementById('toggleAllAdsBtn').addEventListener('click', () => {
+      adSlotsVisible = !adSlotsVisible;
+      document.querySelectorAll('.ad-slot-wrapper').forEach(el => {
+        el.classList.toggle('hidden', !adSlotsVisible);
+      });
+      document.getElementById('toggleAllAdsBtn').textContent = adSlotsVisible ? '広告枠: 表示中' : '広告枠: 非表示';
+      setTimeout(resizeCanvas, 20);
+      showToast(adSlotsVisible ? '広告スペースを表示しました' : '広告スペースを非表示にしました');
     });
 
     // ==========================================
